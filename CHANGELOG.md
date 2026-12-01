@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through the rest of the graph, so a road network works as it is. The tour is
   approximate: nearest neighbor, then 2-opt, with a reversed run costed in its
   new direction on a directed graph. One Dijkstra search per stop gives the
-  costs, O(m·(V+E) log V) for m stops, and prefix sums make each 2-opt pass
-  O(m²). On a 100 by 100 grid, 100 stops take 66 ms and 3.5 MB, where a
+  costs, O(m·(V+E) log V) for m stops, and prefix sums check each 2-opt run in
+  O(1), so a pass takes O(m² + a·m) for the a runs it tries to reverse. On a
+  100 by 100 grid, 100 stops take 66 ms and 3.5 MB, where a
   `DijkstraPaths` search per stop and 2-opt that adds up the whole tour for
   each move take 237 ms and 198 MB. The new `path.ErrInvalidStops` reports a
   stop given twice. ([#196], [#317])

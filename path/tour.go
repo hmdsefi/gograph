@@ -41,9 +41,11 @@ var ErrInvalidStops = errors.New("stops repeat a vertex")
 //
 // For m stops, the costs between them take one Dijkstra search from each
 // stop, O(m·(V+E) log V), with cost called once for each edge the stops
-// reach. Nearest neighbor takes O(m²), and each 2-opt pass O(m²): prefix sums
-// along the tour cost a run in O(1), and a change costs O(m). The number of
-// passes is usually small, but 2-opt has no polynomial bound on it. Extra
+// reach. Nearest neighbor takes O(m²). A 2-opt pass checks O(m²) runs, each
+// in O(1) with prefix sums along the tour. A run whose reversal would help
+// costs O(m) to reverse, add up again and, when kept, to update the sums, so
+// a pass takes O(m² + a·m) for the a runs it tries, O(m³) at most. The number
+// of passes is usually small, but 2-opt has no polynomial bound on it. Extra
 // space is O(V+E+m²). V and E count only what the stops reach.
 func Tour[T comparable](
 	g gograph.Graph[T],
@@ -51,16 +53,21 @@ func Tour[T comparable](
 	cost func(*gograph.Edge[T]) float64,
 ) ([]*gograph.Vertex[T], float64, error) {
 	vertices, err := tourStops(g, stops)
-	if err != nil || len(vertices) <= 1 {
+	if err != nil || len(vertices) == 0 {
 		return vertices, 0, err
 	}
 	if cost == nil {
 		cost = (*gograph.Edge[T]).Weight
 	}
 
+	// The search reads the costs the stops reach, so a negative one is an
+	// error even when there is a single stop.
 	s, err := newTourSearch(g, vertices, cost)
 	if err != nil {
 		return nil, 0, err
+	}
+	if len(vertices) == 1 {
+		return vertices, 0, nil
 	}
 	dist := s.distances()
 
@@ -130,9 +137,6 @@ func newTourSearch[T comparable](
 		v := vertices[u]
 		s.head = append(s.head, int32(len(s.arcTo))) //nolint:gosec // an arc number fits in int32
 		for next := range v.AllNeighbors() {
-			if next == v {
-				continue // a self-loop never makes a path cheaper
-			}
 			e := g.GetEdge(v, next)
 			if e == nil {
 				continue
@@ -141,7 +145,9 @@ func newTourSearch[T comparable](
 			if c < 0 {
 				return nil, ErrNegativeWeight
 			}
-			if math.IsNaN(c) || math.IsInf(c, 1) {
+			// A self-loop is read for its cost, as AStar does, but never
+			// makes a path cheaper.
+			if next == v || math.IsNaN(c) || math.IsInf(c, 1) {
 				continue
 			}
 			i, ok := index[next]

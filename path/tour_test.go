@@ -132,6 +132,8 @@ func TestTour_PathsGoThroughOtherVertices(t *testing.T) {
 func TestTour_Errors(t *testing.T) {
 	g := directedWeighted(weightedEdge{"A", "B", 1}, weightedEdge{"B", "A", 1}, weightedEdge{"C", "A", 1})
 	negative := directedWeighted(weightedEdge{"A", "B", 1}, weightedEdge{"B", "A", -1})
+	negativeSelfLoop := directedWeighted(weightedEdge{"A", "A", -1}, weightedEdge{"A", "B", 1}, weightedEdge{"B", "A", 1})
+	negativeAfterOneStop := directedWeighted(weightedEdge{"A", "B", 1}, weightedEdge{"B", "C", -1})
 
 	tests := []struct {
 		name  string
@@ -144,6 +146,8 @@ func TestTour_Errors(t *testing.T) {
 		{"no way to the next stop", g, []string{"A", "C"}, ErrUnreachable},
 		{"no way back to the first stop", g, []string{"C", "A"}, ErrUnreachable},
 		{"negative cost", negative, nil, ErrNegativeWeight},
+		{"negative self-loop", negativeSelfLoop, nil, ErrNegativeWeight},
+		{"negative cost reachable from a single stop", negativeAfterOneStop, []string{"A"}, ErrNegativeWeight},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,7 +170,7 @@ func TestTour_CostFunctionAndSkippedEdges(t *testing.T) {
 	_, _ = g.AddEdge(a, b, gograph.WithEdgeWeight(math.NaN()))
 	_, _ = g.AddEdge(b, c, gograph.WithEdgeWeight(math.Inf(1)))
 	_, _ = g.AddEdge(a, c, gograph.WithEdgeWeight(5))
-	_, _ = g.AddEdge(a, a, gograph.WithEdgeWeight(-1)) // a self-loop is never read
+	_, _ = g.AddEdge(a, a, gograph.WithEdgeWeight(0.5)) // a self-loop never makes a path cheaper
 
 	// Under the weights, A-B and B-C are unusable, so B can't be reached.
 	if _, _, err := Tour(g, nil, nil); !errors.Is(err, ErrUnreachable) {
