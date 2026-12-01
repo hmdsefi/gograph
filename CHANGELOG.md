@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `path.Tour` returns an order of stops and the cost of visiting them in that
+  order and returning to the first, with the cheapest path between each pair
+  through the rest of the graph, so a road network works as it is. The tour is
+  approximate: nearest neighbor, then 2-opt, with a reversed run costed in its
+  new direction on a directed graph. One Dijkstra search per stop gives the
+  costs, O(m·(V+E) log V) for m stops, and prefix sums check each 2-opt run in
+  O(1), so a pass takes O(m² + a·m) for the a runs it tries to reverse. On a
+  100 by 100 grid, 100 stops take 66 ms and 3.5 MB, where a
+  `DijkstraPaths` search per stop and 2-opt that adds up the whole tour for
+  each move take 237 ms and 198 MB. The new `path.ErrInvalidStops` reports a
+  stop given twice. ([#196], [#317])
 - `dag.OrderByAncestorScore` ranks the vertices of a DAG by the ratio of two
   sums over each vertex and its ancestors, highest first, the way a
   transaction pool ranks by the fee rate of a transaction and everything it
@@ -765,3 +776,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#315]: https://github.com/hmdsefi/gograph/pull/315
 [#203]: https://github.com/hmdsefi/gograph/issues/203
 [#316]: https://github.com/hmdsefi/gograph/pull/316
+[#196]: https://github.com/hmdsefi/gograph/issues/196
+[#317]: https://github.com/hmdsefi/gograph/pull/317
