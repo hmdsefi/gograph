@@ -475,6 +475,12 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 |---|---|---|---|
 | `Sets` | Which labels are in the same group, as pairs are merged (union by rank, path compression) | Nearly O(1) amortized per `Union`, `Find` and `Connected`; O(n) for `Groups` | |
 
+**Selection** (`util` package)
+
+| Function | Answers | Time | Demo |
+|---|---|---|---|
+| `TopK` | The best k items of a list, best first, with ties in their original order | O(n log k) | |
+
 ## Diagrams
 
 `encoding/mermaid` writes a graph as a Mermaid flowchart, which GitHub and GitLab render

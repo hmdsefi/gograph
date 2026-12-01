@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   10,000 vertices and 50,000 edges it takes 12 ms, where a search back from
   each vertex takes 48 ms. The new `dag.ErrZeroDenominator` reports a set
   whose denominators sum to 0. ([#203], [#316])
+- `util.TopK` returns up to k items of a list, the best first by a caller's
+  comparison, with ties in their original order. It keeps the k best in a
+  heap, so time is O(n log k) and extra space is O(k), and the list is left as
+  it was. On a million integers, the top 10 take 0.86 ms and 160 B, where a
+  stable sort of a copy takes 150 ms and 8 MB. `util.ErrInvalidK` reports a k
+  below 0, and `util.ErrNilBetter` a nil comparison. ([#202], [#315])
 - `path.IDAStar` returns the cheapest path from one vertex to another and its
   cost, with the cost and heuristic contract of `path.AStar`. It repeats a
   depth-first search with a rising limit on the estimated total and keeps only
@@ -63,7 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New `unionfind` package. `unionfind.Sets` merges labels into disjoint groups
   as pairs arrive, with `Add`, `Union`, `Find`, `Connected` and `Groups`, using
   union by rank and path compression. Groups and their members come back in
-  the order the labels were first added. ([#204], [#255])
+  the order the labels were first added. A label that isn't equal to itself,
+  such as a float NaN, is never stored, since a map can't find it again: `Add`
+  ignores it, `Union` adds only the other label, and `Find` and `Connected`
+  report it as never added.
+  ([#204], [#255], [#314])
 
 ## [0.11.0] - 2026-11-17
 
@@ -750,5 +760,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#312]: https://github.com/hmdsefi/gograph/pull/312
 [#201]: https://github.com/hmdsefi/gograph/issues/201
 [#313]: https://github.com/hmdsefi/gograph/pull/313
+[#314]: https://github.com/hmdsefi/gograph/pull/314
+[#202]: https://github.com/hmdsefi/gograph/issues/202
+[#315]: https://github.com/hmdsefi/gograph/pull/315
 [#203]: https://github.com/hmdsefi/gograph/issues/203
 [#316]: https://github.com/hmdsefi/gograph/pull/316
