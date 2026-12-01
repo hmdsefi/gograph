@@ -1,6 +1,7 @@
 package unionfind
 
 import (
+	"math"
 	"reflect"
 	"testing"
 )
@@ -213,5 +214,63 @@ func TestUnionByRank(t *testing.T) {
 	s.Union("a", "d") // equal ranks, a stays the representative
 	if r, _ := s.Find("e"); r != "a" {
 		t.Fatalf("Find(e) = %q, want a", r)
+	}
+}
+
+func TestLabelsThatAreNotEqualToThemselvesAreIgnored(t *testing.T) {
+	nan := math.NaN()
+	s := New[float64]()
+	s.Add(nan)
+	s.Union(nan, nan)
+	if len(s.labels) != 0 || len(s.index) != 0 {
+		t.Fatalf("stored %d labels after adding only NaN, want none", len(s.labels))
+	}
+	if r, ok := s.Find(nan); ok || r != 0 {
+		t.Fatalf("Find(NaN) = %v, %v, want 0, false", r, ok)
+	}
+	if s.Connected(nan, nan) {
+		t.Fatal("Connected(NaN, NaN) = true")
+	}
+
+	// Union still adds the other label, as a group of its own.
+	s.Union(nan, 1)
+	s.Union(2, nan)
+	if r, ok := s.Find(2); !ok || r != 2 {
+		t.Fatalf("Find(2) = %v, %v, want 2, true", r, ok)
+	}
+	if got, want := s.Groups(), [][]float64{{1}, {2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Groups() = %v, want %v", got, want)
+	}
+
+	// Other floats, infinities and both zeros included, still work.
+	s.Union(1, math.Inf(1))
+	s.Union(math.Copysign(0, -1), 0)
+	s.Add(math.Inf(-1))
+	want := [][]float64{{1, math.Inf(1)}, {2}, {math.Copysign(0, -1)}, {math.Inf(-1)}}
+	if got := s.Groups(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Groups() = %v, want %v", got, want)
+	}
+	if !s.Connected(1, math.Inf(1)) || !s.Connected(0, math.Copysign(0, -1)) {
+		t.Fatal("ordinary floats lost their groups")
+	}
+}
+
+func TestLabelsHoldingNaNAreIgnored(t *testing.T) {
+	type point struct{ x, y float64 }
+	points := New[point]()
+	points.Union(point{1, math.NaN()}, point{1, 2})
+	points.Add(point{math.NaN(), 0})
+	if got, want := points.Groups(), [][]point{{{1, 2}}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Groups() = %v, want %v, with the labels holding NaN left out", got, want)
+	}
+
+	values := New[any]()
+	values.Union(math.NaN(), "a")
+	values.Union("a", "b")
+	if got, want := values.Groups(), [][]any{{"a", "b"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Groups() = %v, want %v", got, want)
+	}
+	if values.Connected(math.NaN(), "a") {
+		t.Fatal("Connected(NaN, a) = true")
 	}
 }

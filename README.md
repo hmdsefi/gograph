@@ -408,6 +408,7 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | `Levels` | Which vertices can run at the same time | O(V+E) | |
 | `NewTracker` | Which vertices are ready as others finish | O(V+E) in total | |
 | `CriticalPath` | The most expensive chain of dependent vertices | O(V+E) | |
+| `OrderByAncestorScore` | A ranking by a ratio of sums over each vertex and its ancestors, such as a fee rate | O(⌈V/64⌉·(V+E) + V log V) | |
 
 **Shortest paths** (`path` package)
 
@@ -436,6 +437,7 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | `KShortest` | The k cheapest simple paths between two vertices, cheapest first | O(k·V·(V+E) log V) | |
 | `AllSimplePaths` | Every path between two vertices that doesn't repeat a vertex, up to a length or a count; `AllSimplePathsSeq` yields them lazily | O((V+E)·(N+1)) for N paths; O(L²·(V+E)·(N+1)) with a maximum length L | |
 | `Beam` | A path between two vertices that keeps only the best few partial paths at each step; may miss the cheapest | O(L·w·(L + d log w)) for L steps, width w, out-degree d | |
+| `Tour` | A short round trip through a set of stops (nearest neighbor, then 2-opt); not always the shortest | O(m·(V+E) log V) for m stops, plus O(m² + a·m) per 2-opt pass that tries a runs | |
 | `KCenter` | k centers that keep every vertex close to one, within twice the best radius on undirected graphs | O(k (V+E) log V) | |
 | [`TransitiveReduction`](path/transitive-reduction.md) | The fewest edges that keep every path | O(V·(V+E)) | [watch](https://gograph.dev/algorithms/transitive-reduction/build-pipeline) |
 
@@ -473,6 +475,12 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | Function | Answers | Time | Demo |
 |---|---|---|---|
 | `Sets` | Which labels are in the same group, as pairs are merged (union by rank, path compression) | Nearly O(1) amortized per `Union`, `Find` and `Connected`; O(n) for `Groups` | |
+
+**Selection** (`util` package)
+
+| Function | Answers | Time | Demo |
+|---|---|---|---|
+| `TopK` | The best k items of a list, best first, with ties in their original order | O(n log k) | |
 
 ## Diagrams
 

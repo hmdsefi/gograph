@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `path.Tour` returns an order of stops and the cost of visiting them in that
+  order and returning to the first, with the cheapest path between each pair
+  through the rest of the graph, so a road network works as it is. The tour is
+  approximate: nearest neighbor, then 2-opt, with a reversed run costed in its
+  new direction on a directed graph. One Dijkstra search per stop gives the
+  costs, O(m·(V+E) log V) for m stops, and prefix sums check each 2-opt run in
+  O(1), so a pass takes O(m² + a·m) for the a runs it tries to reverse. On a
+  100 by 100 grid, 100 stops take 66 ms and 3.5 MB, where a
+  `DijkstraPaths` search per stop and 2-opt that adds up the whole tour for
+  each move take 237 ms and 198 MB. The new `path.ErrInvalidStops` reports a
+  stop given twice. ([#196], [#317])
+- `dag.OrderByAncestorScore` ranks the vertices of a DAG by the ratio of two
+  sums over each vertex and its ancestors, highest first, the way a
+  transaction pool ranks by the fee rate of a transaction and everything it
+  needs. Each ancestor counts once, however many paths lead from it. The sums
+  are found 64 vertices at a time with bit masks and tables of subset sums,
+  for O(⌈V/64⌉·(V+E) + V log V) time and O(V+E) extra space. On a DAG of
+  10,000 vertices and 50,000 edges it takes 12 ms, where a search back from
+  each vertex takes 48 ms. The new `dag.ErrZeroDenominator` reports a set
+  whose denominators sum to 0. ([#203], [#316])
+- `util.TopK` returns up to k items of a list, the best first by a caller's
+  comparison, with ties in their original order. It keeps the k best in a
+  heap, so time is O(n log k) and extra space is O(k), and the list is left as
+  it was. On a million integers, the top 10 take 0.86 ms and 160 B, where a
+  stable sort of a copy takes 150 ms and 8 MB. `util.ErrInvalidK` reports a k
+  below 0, and `util.ErrNilBetter` a nil comparison. ([#202], [#315])
 - `path.IDAStar` returns the cheapest path from one vertex to another and its
   cost, with the cost and heuristic contract of `path.AStar`. It repeats a
   depth-first search with a rising limit on the estimated total and keeps only
@@ -54,7 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New `unionfind` package. `unionfind.Sets` merges labels into disjoint groups
   as pairs arrive, with `Add`, `Union`, `Find`, `Connected` and `Groups`, using
   union by rank and path compression. Groups and their members come back in
-  the order the labels were first added. ([#204], [#255])
+  the order the labels were first added. A label that isn't equal to itself,
+  such as a float NaN, is never stored, since a map can't find it again: `Add`
+  ignores it, `Union` adds only the other label, and `Find` and `Connected`
+  report it as never added.
+  ([#204], [#255], [#314])
 
 ### Changed
 
@@ -749,5 +779,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#312]: https://github.com/hmdsefi/gograph/pull/312
 [#201]: https://github.com/hmdsefi/gograph/issues/201
 [#313]: https://github.com/hmdsefi/gograph/pull/313
+[#314]: https://github.com/hmdsefi/gograph/pull/314
+[#202]: https://github.com/hmdsefi/gograph/issues/202
+[#315]: https://github.com/hmdsefi/gograph/pull/315
+[#203]: https://github.com/hmdsefi/gograph/issues/203
+[#316]: https://github.com/hmdsefi/gograph/pull/316
+[#196]: https://github.com/hmdsefi/gograph/issues/196
+[#317]: https://github.com/hmdsefi/gograph/pull/317
 [#223]: https://github.com/hmdsefi/gograph/issues/223
 [#318]: https://github.com/hmdsefi/gograph/pull/318
