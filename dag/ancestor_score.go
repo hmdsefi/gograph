@@ -41,8 +41,15 @@ var ErrZeroDenominator = errors.New("denominator sum is 0")
 // carries a 64-bit mask of which of those vertices are ancestors, and tables
 // of subset sums turn each mask into its two sums with 16 lookups. Time is
 // O(⌈V/64⌉·(V+E) + V log V) and extra space is O(V+E), where a search back
-// from every vertex would take O(V·(V+E)). The sums add the same numbers in a
-// fixed order, so they can differ from a left-to-right sum in the last bits.
+// from every vertex would take O(V·(V+E)).
+//
+// The sums are grouped by blocks and table entries, not added left to right,
+// in an order that is the same on every run. Integer values whose sums stay
+// below 2^53 add up exactly in any order. Other values can round differently
+// than a left-to-right sum, and when they cancel, such as a large positive
+// and a large negative den, the difference can be large: a set can sum to 0
+// and return ErrZeroDenominator where a left-to-right sum would not, or the
+// other way around, and a ranking can change.
 func OrderByAncestorScore[T comparable](
 	g gograph.Graph[T],
 	num func(*gograph.Vertex[T]) float64,

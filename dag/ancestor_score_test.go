@@ -82,6 +82,28 @@ func TestOrderByAncestorScore_Denominators(t *testing.T) {
 	}
 }
 
+func TestOrderByAncestorScore_CancellingSumsDependOnTheGrouping(t *testing.T) {
+	// D's set is A, B and D. Left to right, 1e16 - 1e16 + 1 is 1, but the
+	// sums are grouped differently and 1 is lost next to -1e16, so the set
+	// sums to 0. The doc comment says cancelling values can do this. The
+	// result is the same on every run.
+	g := newGraph(t, [2]string{"A", "D"}, [2]string{"B", "D"})
+	den := byLabel(map[string]float64{"A": 1e16, "B": -1e16, "D": 1})
+	for range 3 {
+		order, err := OrderByAncestorScore(g, nil, den)
+		if !errors.Is(err, ErrZeroDenominator) || order != nil {
+			t.Fatalf("got %v, %v; want nil, ErrZeroDenominator", labels(order), err)
+		}
+	}
+
+	// Integers that stay below 2^53 add up exactly, so the same shape with
+	// small values is fine.
+	order, err := OrderByAncestorScore(g, nil, byLabel(map[string]float64{"A": 3, "B": -2, "D": 1}))
+	if err != nil || len(order) != 3 {
+		t.Fatalf("got %v, %v; want all three vertices", labels(order), err)
+	}
+}
+
 func TestOrderByAncestorScore_NilFunctions(t *testing.T) {
 	// With a nil den the score is the fee sum over the set divided by its
 	// size, and with a nil num every score is 0, so the order is the
