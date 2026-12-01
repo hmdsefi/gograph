@@ -408,6 +408,7 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | `Levels` | Which vertices can run at the same time | O(V+E) | |
 | `NewTracker` | Which vertices are ready as others finish | O(V+E) in total | |
 | `CriticalPath` | The most expensive chain of dependent vertices | O(V+E) | |
+| `OrderByAncestorScore` | A ranking by a ratio of sums over each vertex and its ancestors, such as a fee rate | O(⌈V/64⌉·(V+E) + V log V) | |
 
 **Shortest paths** (`path` package)
 

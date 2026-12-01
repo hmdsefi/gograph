@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `dag.OrderByAncestorScore` ranks the vertices of a DAG by the ratio of two
+  sums over each vertex and its ancestors, highest first, the way a
+  transaction pool ranks by the fee rate of a transaction and everything it
+  needs. Each ancestor counts once, however many paths lead from it. The sums
+  are found 64 vertices at a time with bit masks and tables of subset sums,
+  for O(⌈V/64⌉·(V+E) + V log V) time and O(V+E) extra space. On a DAG of
+  10,000 vertices and 50,000 edges it takes 12 ms, where a search back from
+  each vertex takes 48 ms. The new `dag.ErrZeroDenominator` reports a set
+  whose denominators sum to 0. ([#203], [#316])
 - `path.IDAStar` returns the cheapest path from one vertex to another and its
   cost, with the cost and heuristic contract of `path.AStar`. It repeats a
   depth-first search with a rising limit on the estimated total and keeps only
@@ -741,3 +750,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#312]: https://github.com/hmdsefi/gograph/pull/312
 [#201]: https://github.com/hmdsefi/gograph/issues/201
 [#313]: https://github.com/hmdsefi/gograph/pull/313
+[#203]: https://github.com/hmdsefi/gograph/issues/203
+[#316]: https://github.com/hmdsefi/gograph/pull/316
