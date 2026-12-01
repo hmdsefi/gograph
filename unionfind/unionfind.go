@@ -5,6 +5,11 @@
 //
 // The package does not know about graphs. A caller with a graph passes the
 // labels of its vertices.
+//
+// A label that isn't equal to itself, such as a float NaN or a struct that
+// holds one, can't be found again once it's stored, since a map never matches
+// it. Add and Union ignore such a label, so it's never in a group: Find
+// reports it as never added, and Connected reports false for it.
 package unionfind
 
 // Sets is a collection of disjoint groups of labels, kept with union by rank
@@ -24,9 +29,19 @@ func New[T comparable]() *Sets[T] {
 }
 
 // Add inserts x as a group of its own. Adding a label that is already in a
-// group does nothing. It runs in O(1) amortized time.
+// group, or one that isn't equal to itself, does nothing. It runs in O(1)
+// amortized time.
 func (s *Sets[T]) Add(x T) {
-	s.add(x)
+	if reflexive(x) {
+		s.add(x)
+	}
+}
+
+// reflexive reports whether x equals itself, which a label must for a map to
+// find it again. Only values such as a float NaN, or a struct, array or
+// interface that holds one, fail.
+func reflexive[T comparable](x T) bool {
+	return x == x //nolint:gocritic // false only for values such as NaN, which is the point
 }
 
 func (s *Sets[T]) add(x T) int {
@@ -57,12 +72,17 @@ func (s *Sets[T]) root(i int) int {
 }
 
 // Union merges the groups of a and b. A label that is not in a group yet is
-// added first, so Union(x, x) adds x as a group of one.
+// added first, so Union(x, x) adds x as a group of one. When a or b isn't
+// equal to itself, Union does nothing, and the other label isn't added
+// either.
 //
 // When both groups have the same rank, the representative of a's group
 // stays the representative, so the same sequence of calls always gives the
 // same representatives. It runs in nearly O(1) amortized time.
 func (s *Sets[T]) Union(a, b T) {
+	if !reflexive(a) || !reflexive(b) {
+		return
+	}
 	ra := s.root(s.add(a))
 	rb := s.root(s.add(b))
 	if ra == rb {
@@ -81,7 +101,8 @@ func (s *Sets[T]) Union(a, b T) {
 
 // Find returns the representative of the group that x is in. The second
 // result is false, and the first is the zero value, if x was never added or
-// united. It runs in nearly O(1) amortized time.
+// united, which is always the case for a label that isn't equal to itself.
+// It runs in nearly O(1) amortized time.
 func (s *Sets[T]) Find(x T) (T, bool) {
 	i, ok := s.index[x]
 	if !ok {
@@ -92,8 +113,9 @@ func (s *Sets[T]) Find(x T) (T, bool) {
 }
 
 // Connected reports whether a and b are in the same group. A label that was
-// never seen is in no group, so Connected returns false for it, even when a
-// and b are the same label. It runs in nearly O(1) amortized time.
+// never seen, or that isn't equal to itself, is in no group, so Connected
+// returns false for it, even when a and b are the same label. It runs in
+// nearly O(1) amortized time.
 func (s *Sets[T]) Connected(a, b T) bool {
 	ia, ok := s.index[a]
 	if !ok {
