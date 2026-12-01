@@ -408,6 +408,7 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | `Levels` | Which vertices can run at the same time | O(V+E) | |
 | `NewTracker` | Which vertices are ready as others finish | O(V+E) in total | |
 | `CriticalPath` | The most expensive chain of dependent vertices | O(V+E) | |
+| `OrderByAncestorScore` | A ranking by a ratio of sums over each vertex and its ancestors, such as a fee rate | O(⌈V/64⌉·(V+E) + V log V) | |
 
 **Shortest paths** (`path` package)
 
@@ -474,6 +475,12 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | Function | Answers | Time | Demo |
 |---|---|---|---|
 | `Sets` | Which labels are in the same group, as pairs are merged (union by rank, path compression) | Nearly O(1) amortized per `Union`, `Find` and `Connected`; O(n) for `Groups` | |
+
+**Selection** (`util` package)
+
+| Function | Answers | Time | Demo |
+|---|---|---|---|
+| `TopK` | The best k items of a list, best first, with ties in their original order | O(n log k) | |
 
 ## Diagrams
 
