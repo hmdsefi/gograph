@@ -60,7 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New `unionfind` package. `unionfind.Sets` merges labels into disjoint groups
   as pairs arrive, with `Add`, `Union`, `Find`, `Connected` and `Groups`, using
   union by rank and path compression. Groups and their members come back in
-  the order the labels were first added. ([#204], [#255])
+  the order the labels were first added. A label that isn't equal to itself,
+  such as a float NaN, is never stored, since a map can't find it again: `Add`
+  ignores it, `Union` adds only the other label, and `Find` and `Connected`
+  report it as never added.
+  ([#204], [#255], [#314])
 
 ## [0.11.0] - 2026-11-17
 
@@ -747,5 +751,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#312]: https://github.com/hmdsefi/gograph/pull/312
 [#201]: https://github.com/hmdsefi/gograph/issues/201
 [#313]: https://github.com/hmdsefi/gograph/pull/313
+[#314]: https://github.com/hmdsefi/gograph/pull/314
 [#202]: https://github.com/hmdsefi/gograph/issues/202
 [#315]: https://github.com/hmdsefi/gograph/pull/315
