@@ -72,15 +72,17 @@ func (s *Sets[T]) root(i int) int {
 }
 
 // Union merges the groups of a and b. A label that is not in a group yet is
-// added first, so Union(x, x) adds x as a group of one. When a or b isn't
-// equal to itself, Union does nothing, and the other label isn't added
-// either.
+// added first, so Union(x, x) adds x as a group of one. A label that isn't
+// equal to itself is ignored, as by Add, and nothing is merged with it, but
+// the other label is still added.
 //
 // When both groups have the same rank, the representative of a's group
 // stays the representative, so the same sequence of calls always gives the
 // same representatives. It runs in nearly O(1) amortized time.
 func (s *Sets[T]) Union(a, b T) {
 	if !reflexive(a) || !reflexive(b) {
+		s.Add(a)
+		s.Add(b)
 		return
 	}
 	ra := s.root(s.add(a))

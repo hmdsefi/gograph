@@ -222,8 +222,6 @@ func TestLabelsThatAreNotEqualToThemselvesAreIgnored(t *testing.T) {
 	s := New[float64]()
 	s.Add(nan)
 	s.Union(nan, nan)
-	s.Union(nan, 1)
-	s.Union(2, nan)
 	if len(s.labels) != 0 || len(s.index) != 0 {
 		t.Fatalf("stored %d labels after adding only NaN, want none", len(s.labels))
 	}
@@ -234,11 +232,21 @@ func TestLabelsThatAreNotEqualToThemselvesAreIgnored(t *testing.T) {
 		t.Fatal("Connected(NaN, NaN) = true")
 	}
 
+	// Union still adds the other label, as a group of its own.
+	s.Union(nan, 1)
+	s.Union(2, nan)
+	if r, ok := s.Find(2); !ok || r != 2 {
+		t.Fatalf("Find(2) = %v, %v, want 2, true", r, ok)
+	}
+	if got, want := s.Groups(), [][]float64{{1}, {2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Groups() = %v, want %v", got, want)
+	}
+
 	// Other floats, infinities and both zeros included, still work.
 	s.Union(1, math.Inf(1))
 	s.Union(math.Copysign(0, -1), 0)
 	s.Add(math.Inf(-1))
-	want := [][]float64{{1, math.Inf(1)}, {math.Copysign(0, -1)}, {math.Inf(-1)}}
+	want := [][]float64{{1, math.Inf(1)}, {2}, {math.Copysign(0, -1)}, {math.Inf(-1)}}
 	if got := s.Groups(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Groups() = %v, want %v", got, want)
 	}
@@ -252,8 +260,8 @@ func TestLabelsHoldingNaNAreIgnored(t *testing.T) {
 	points := New[point]()
 	points.Union(point{1, math.NaN()}, point{1, 2})
 	points.Add(point{math.NaN(), 0})
-	if got := points.Groups(); len(got) != 0 {
-		t.Fatalf("Groups() = %v, want none for labels holding NaN", got)
+	if got, want := points.Groups(), [][]point{{{1, 2}}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Groups() = %v, want %v, with the labels holding NaN left out", got, want)
 	}
 
 	values := New[any]()

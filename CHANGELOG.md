@@ -56,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   union by rank and path compression. Groups and their members come back in
   the order the labels were first added. A label that isn't equal to itself,
   such as a float NaN, is never stored, since a map can't find it again: `Add`
-  and `Union` ignore it, and `Find` and `Connected` report it as never added.
+  ignores it, `Union` adds only the other label, and `Find` and `Connected`
+  report it as never added.
   ([#204], [#255], [#314])
 
 ## [0.11.0] - 2026-11-17
