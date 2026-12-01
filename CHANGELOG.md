@@ -86,6 +86,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report it as never added.
   ([#204], [#255], [#314])
 
+### Changed
+
+- `.agents/skills/gograph/SKILL.md` has a row for each function added for
+  v0.12.0: `tree.Kruskal`, `tree.Prim`, `util.TopK`, `dag.OrderByAncestorScore`,
+  and in `path`, `Cycles`, `AllSimplePaths`, `AllSimplePathsSeq`, `IDAStar` and
+  `Tour`. The `unionfind.New` row says that a label not equal to itself is
+  never stored. ([#223], [#318])
+
 ## [0.11.0] - 2026-11-17
 
 ### Added
@@ -778,3 +786,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#316]: https://github.com/hmdsefi/gograph/pull/316
 [#196]: https://github.com/hmdsefi/gograph/issues/196
 [#317]: https://github.com/hmdsefi/gograph/pull/317
+[#223]: https://github.com/hmdsefi/gograph/issues/223
+[#318]: https://github.com/hmdsefi/gograph/pull/318
