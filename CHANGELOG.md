@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-08
+
 ### Added
 
 - `path.Tour` returns an order of stops and the cost of visiting them in that
@@ -16,10 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new direction on a directed graph. One Dijkstra search per stop gives the
   costs, O(m·(V+E) log V) for m stops, and prefix sums check each 2-opt run in
   O(1), so a pass takes O(m² + a·m) for the a runs it tries to reverse. On a
-  100 by 100 grid, 100 stops take 66 ms and 3.5 MB, where a
-  `DijkstraPaths` search per stop and 2-opt that adds up the whole tour for
-  each move take 237 ms and 198 MB. The new `path.ErrInvalidStops` reports a
-  stop given twice. ([#196], [#317])
+  100 by 100 grid, 100 stops take 66 ms and 3.5 MB, where a `DijkstraPaths`
+  search per stop and 2-opt that adds up the whole tour for each move take
+  237 ms and 198 MB. The new `path.ErrInvalidStops` reports a stop given
+  twice. ([#196], [#317])
 - `dag.OrderByAncestorScore` ranks the vertices of a DAG by the ratio of two
   sums over each vertex and its ancestors, highest first, the way a
   transaction pool ranks by the fee rate of a transaction and everything it
@@ -603,7 +605,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core graph data structures.
 - Basic traversal iterators.
 
-[Unreleased]: https://github.com/hmdsefi/gograph/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/hmdsefi/gograph/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/hmdsefi/gograph/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/hmdsefi/gograph/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/hmdsefi/gograph/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/hmdsefi/gograph/compare/v0.9.0...v0.9.1
