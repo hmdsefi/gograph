@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New `flow` package. `flow.MaxFlow` returns the largest flow from a source to
+  a sink and a minimum cut whose capacities add up to it, with Dinic's
+  algorithm in O(V²E) time. Capacities come from a function, or from the edge
+  weights when it's nil. An undirected edge carries flow either way and its
+  two stored copies share one capacity. A negative capacity returns
+  `flow.ErrNegativeCapacity`, and a NaN or infinite one
+  `flow.ErrInvalidCapacity`. ([#193])
+
 ## [0.12.0] - 2026-12-09
 
 ### Added
@@ -791,3 +801,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#317]: https://github.com/hmdsefi/gograph/pull/317
 [#223]: https://github.com/hmdsefi/gograph/issues/223
 [#318]: https://github.com/hmdsefi/gograph/pull/318
+[#193]: https://github.com/hmdsefi/gograph/issues/193

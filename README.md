@@ -470,6 +470,12 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | [`GirvanNewman`](partition/girvan-newman.md) | Communities, by removing the most central edges | O(E·V·(V+E)) | [watch](https://gograph.dev/algorithms/girvan-newman/friend-groups) |
 | [`RandomizedKCut`](partition/k-cut.md) | A split into k groups with few edges between them | O(V·E) per run | [watch](https://gograph.dev/algorithms/randomized-k-cut/friend-groups) |
 
+**Flow** (`flow` package)
+
+| Function | Answers | Time | Demo |
+|---|---|---|---|
+| `MaxFlow` | The most that can move from a source to a sink, and a minimum cut of the edges that limit it (Dinic's algorithm) | O(V²E) | |
+
 **Grouping** (`unionfind` package)
 
 | Function | Answers | Time | Demo |
