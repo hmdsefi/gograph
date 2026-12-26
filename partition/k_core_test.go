@@ -2,6 +2,7 @@ package partition
 
 import (
 	"errors"
+	"math"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -135,6 +136,28 @@ func TestKCore_EmptyGraph(t *testing.T) {
 	core, err := KCore(gograph.New[int](), 0)
 	if err != nil || core == nil || len(core) != 0 {
 		t.Fatalf("KCore() = %v, %v, want an empty slice", core, err)
+	}
+}
+
+// A NaN label can't be looked up, so its edges must not count for another vertex.
+func TestKCore_NaNLabel(t *testing.T) {
+	for _, options := range [][]gograph.GraphOptionFunc{nil, {gograph.Directed()}} {
+		g := gograph.New[float64](options...)
+		for _, e := range [][2]float64{{0, 1}, {2, 3}, {2, math.NaN()}, {math.NaN(), 3}} {
+			_, _ = g.AddEdge(gograph.NewVertex(e[0]), gograph.NewVertex(e[1]))
+		}
+
+		numbers := CoreNumbers(g)
+		for label := range 4 {
+			if got := numbers[float64(label)]; got != 1 {
+				t.Fatalf("core number of %d = %d, want 1", label, got)
+			}
+		}
+
+		core, err := KCore(g, 1)
+		if err != nil || len(core) != 4 {
+			t.Fatalf("KCore(1) = %d vertices, %v, want 4", len(core), err)
+		}
 	}
 }
 
