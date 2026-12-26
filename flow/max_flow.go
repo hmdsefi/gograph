@@ -26,7 +26,7 @@ const tolerance = 1e-9
 type Result[T comparable] struct {
 	value float64
 	cut   []*gograph.Edge[T]
-	net   *network[T]
+	flow  map[*gograph.Edge[T]]float64 // only the edges that carry flow
 }
 
 // Value is the total flow from source to sink.
@@ -39,12 +39,7 @@ func (r *Result[T]) Value() float64 {
 // stored once in each direction, and at most one of the two carries flow.
 // A self-loop, a nil edge and an edge that is not in the graph return 0.
 func (r *Result[T]) Flow(e *gograph.Edge[T]) float64 {
-	a, ok := r.net.arcs[e]
-	if !ok {
-		return 0
-	}
-
-	return min(max(r.net.flow(a), 0), r.net.capacity[a])
+	return r.flow[e]
 }
 
 // MinCut returns one set of original edges whose capacities sum to Value.
@@ -89,64 +84,100 @@ func MaxFlow[T comparable](
 	source, sink T,
 	capacity func(*gograph.Edge[T]) float64,
 ) (*Result[T], error) {
-	s, t := g.GetVertexByID(source), g.GetVertexByID(sink)
-	if s == nil || t == nil {
+	if g.GetVertexByID(source) == nil || g.GetVertexByID(sink) == nil {
 		return nil, gograph.ErrVertexDoesNotExist
 	}
 	if capacity == nil {
 		capacity = (*gograph.Edge[T]).Weight
 	}
 
-	net, err := newNetwork(g, capacity)
+	vertices := g.GetAllVertices()
+	index := make(map[T]int32, len(vertices))
+	for i, v := range vertices {
+		index[v.Label()] = int32(i) //nolint:gosec // a vertex number fits in int32
+	}
+	l, err := listEdges(g, index, capacity)
 	if err != nil {
 		return nil, err
 	}
 
-	r := &Result[T]{net: net}
-	if s == t {
+	r := &Result[T]{}
+	if source == sink {
 		return r, nil
 	}
 
-	from, to := net.index[source], net.index[sink]
-	r.value = net.maxFlow(from, to)
+	net := newNetwork(len(vertices), l)
+	level := make([]int32, len(vertices))
+	r.value = net.maxFlow(index[source], index[sink], level)
 	if r.value > 0 {
-		r.cut = net.minCut(g, from)
+		r.read(g, net, level)
 	}
 
 	return r, nil
 }
 
-// network is the residual graph of a flow. Arcs come in pairs: arc a and its
-// reverse a^1. An original edge maps to the arc that runs from its source to
-// its destination.
-type network[T comparable] struct {
-	index    map[T]int
-	out      [][]int // the arcs leaving each vertex, in the order they were made
-	head     []int   // the vertex each arc points to
-	residual []float64
-	capacity []float64
-	arcs     map[*gograph.Edge[T]]int
-	eps      float64
+// read takes the flow of each edge and the cut from net. level is what the
+// last search from the source left: it didn't reach the sink, so it visited
+// every vertex on the source's side of the cut, and only those have a level.
+func (r *Result[T]) read(g gograph.Graph[T], net *network, level []int32) {
+	carrying := 0
+	for i := range net.arcOf {
+		if net.flow(i) > 0 {
+			carrying++
+		}
+	}
+	r.flow = make(map[*gograph.Edge[T]]float64, carrying)
+
+	i := 0
+	for e := range gograph.Edges(g) {
+		if f := net.flow(i); f > 0 {
+			r.flow[e] = f
+		}
+		if a := net.arcOf[i]; a >= 0 && net.capacity[i] > 0 && level[net.to[net.rev[a]]] >= 0 && level[net.to[a]] < 0 {
+			r.cut = append(r.cut, e)
+		}
+		i++
+	}
 }
 
-func newNetwork[T comparable](g gograph.Graph[T], capacity func(*gograph.Edge[T]) float64) (*network[T], error) {
-	vertices := g.GetAllVertices()
-	net := &network[T]{
-		index: make(map[T]int, len(vertices)),
-		out:   make([][]int, len(vertices)),
-		arcs:  make(map[*gograph.Edge[T]]int),
-	}
-	for i, v := range vertices {
-		net.index[v.Label()] = i
+// edgeList holds the edges of a graph in AllEdges order, with their vertices
+// as numbers.
+type edgeList struct {
+	from     []int32
+	to       []int32
+	capacity []float64
+
+	// copyOf is nil for a directed graph. For an undirected one it holds, for
+	// the second copy of an edge, the position of the first, and -1 for the
+	// rest.
+	copyOf []int32
+}
+
+// listEdges reads the edges of g and checks their capacities. The second
+// copy of an undirected edge gets the capacity of the first.
+func listEdges[T comparable](
+	g gograph.Graph[T],
+	index map[T]int32,
+	capacity func(*gograph.Edge[T]) float64,
+) (*edgeList, error) {
+	size := int(g.Size())
+	l := &edgeList{
+		from:     make([]int32, 0, size),
+		to:       make([]int32, 0, size),
+		capacity: make([]float64, 0, size),
 	}
 
-	// An undirected edge is stored in both directions. The first copy makes
-	// a pair of arcs that both have its capacity, and waits here, under its
-	// reversed endpoints, for the second copy to take the reverse arc.
-	directed := g.IsDirected()
-	waiting := map[[2]int][]int{}
-	var largest float64
+	// The first copy of an undirected edge waits here, under its reversed
+	// endpoints, for the second. The graph holds one edge between two
+	// vertices at most, so a pair never has two waiting.
+	var waiting map[[2]int32]int32
+	if !g.IsDirected() {
+		waiting = make(map[[2]int32]int32)
+		l.copyOf = make([]int32, 0, size)
+	}
 
+	var source *gograph.Vertex[T]
+	var u int32
 	for e := range gograph.Edges(g) {
 		c := capacity(e)
 		if c < 0 {
@@ -156,171 +187,231 @@ func newNetwork[T comparable](g gograph.Graph[T], capacity func(*gograph.Edge[T]
 			return nil, ErrInvalidCapacity
 		}
 
-		u, v := net.index[e.Source().Label()], net.index[e.Destination().Label()]
-		if u == v {
-			continue
+		// The edges out of a vertex follow each other, so it is looked up once.
+		if e.Source() != source {
+			source = e.Source()
+			u = index[source.Label()]
 		}
+		v := index[e.Destination().Label()]
 
-		if directed {
-			net.arcs[e] = net.addArcs(u, v, c, 0)
-		} else if q := waiting[[2]int{u, v}]; len(q) > 0 {
-			net.arcs[e] = q[0] ^ 1
-			waiting[[2]int{u, v}] = q[1:]
-			continue
-		} else {
-			a := net.addArcs(u, v, c, c)
-			net.arcs[e] = a
-			waiting[[2]int{v, u}] = append(waiting[[2]int{v, u}], a)
+		if waiting != nil {
+			first := int32(-1)
+			if i, ok := waiting[[2]int32{u, v}]; ok {
+				delete(waiting, [2]int32{u, v})
+				first, c = i, l.capacity[i]
+			} else if u != v {
+				waiting[[2]int32{v, u}] = int32(len(l.from)) //nolint:gosec // an edge number fits in int32
+			}
+			l.copyOf = append(l.copyOf, first)
 		}
-		largest = max(largest, c)
+		l.from = append(l.from, u)
+		l.to = append(l.to, v)
+		l.capacity = append(l.capacity, c)
 	}
 
-	net.eps = tolerance * largest
-
-	return net, nil
+	return l, nil
 }
 
-// addArcs adds an arc from u to v and its reverse, and returns the index of
-// the first one.
-func (n *network[T]) addArcs(u, v int, forward, backward float64) int {
-	a := len(n.head)
-	n.head = append(n.head, v, u)
-	n.residual = append(n.residual, forward, backward)
-	n.capacity = append(n.capacity, forward, backward)
-	n.out[u] = append(n.out[u], a)
-	n.out[v] = append(n.out[v], a+1)
-
-	return a
+// makesArcs reports whether edge i gets arcs of its own. A self-loop carries
+// no flow, and the second copy of an undirected edge uses the arcs of the
+// first.
+func (l *edgeList) makesArcs(i int) bool {
+	return l.from[i] != l.to[i] && (l.copyOf == nil || l.copyOf[i] < 0)
 }
 
-// flow returns the net amount sent along arc a. It is negative when the
-// flow runs the other way.
-func (n *network[T]) flow(a int) float64 {
-	return n.residual[a^1] - n.capacity[a^1]
+// network is the residual graph of a flow. Each edge makes two arcs, one in
+// its direction and one back. The arcs out of vertex u are start[u] up to
+// start[u+1], side by side, so a search reads them in order.
+type network struct {
+	start    []int32
+	to       []int32 // the vertex each arc points to
+	rev      []int32 // the arc that runs the other way
+	residual []float64
+
+	arcOf    []int32   // the arc along each edge, in AllEdges order, or -1 for a self-loop
+	capacity []float64 // the capacity of each edge, in the same order
+	directed bool
+	eps      float64
+}
+
+func newNetwork(vertices int, l *edgeList) *network {
+	n := &network{
+		start:    make([]int32, vertices+1),
+		arcOf:    make([]int32, len(l.from)),
+		capacity: l.capacity,
+		directed: l.copyOf == nil,
+	}
+
+	// Count the arcs out of each vertex, then add up the counts, so start[u]
+	// is where the arcs of u begin.
+	var largest float64
+	for i, u := range l.from {
+		if l.makesArcs(i) {
+			n.start[u+1]++
+			n.start[l.to[i]+1]++
+			largest = max(largest, l.capacity[i])
+		}
+	}
+	n.eps = tolerance * largest
+	for u := range vertices {
+		n.start[u+1] += n.start[u]
+	}
+
+	arcs := n.start[vertices]
+	n.to = make([]int32, arcs)
+	n.rev = make([]int32, arcs)
+	n.residual = make([]float64, arcs)
+	next := slices.Clone(n.start[:vertices])
+	for i, u := range l.from {
+		v := l.to[i]
+		switch {
+		case u == v:
+			n.arcOf[i] = -1
+			continue
+		case !l.makesArcs(i):
+			n.arcOf[i] = n.rev[n.arcOf[l.copyOf[i]]]
+			continue
+		}
+
+		a, b := next[u], next[v]
+		next[u]++
+		next[v]++
+		n.to[a], n.to[b] = v, u
+		n.rev[a], n.rev[b] = b, a
+		n.residual[a] = l.capacity[i]
+		if !n.directed {
+			n.residual[b] = l.capacity[i]
+		}
+		n.arcOf[i] = a
+	}
+
+	return n
+}
+
+// flow returns the net amount sent along edge i, or 0 when it runs the other
+// way. It never exceeds the capacity of the edge.
+func (n *network) flow(i int) float64 {
+	a := n.arcOf[i]
+	if a < 0 {
+		return 0
+	}
+
+	// What went along an arc was added to its reverse, which started at 0 on
+	// a directed graph and at the capacity on an undirected one.
+	sent := n.residual[n.rev[a]]
+	if !n.directed {
+		sent -= n.capacity[i]
+	}
+
+	return min(max(sent, 0), n.capacity[i])
 }
 
 // maxFlow pushes flow from s to t until no augmenting path is left, and
-// returns the total.
-func (n *network[T]) maxFlow(s, t int) float64 {
-	level := make([]int, len(n.out))
-	next := make([]int, len(n.out))
-	var path []int
+// returns the total. It leaves the levels of the last search in level.
+func (n *network) maxFlow(s, t int32, level []int32) float64 {
+	next := make([]int32, len(level))
+	queue := make([]int32, len(level))
+	var p path
 	var total float64
 
-	for n.levels(s, t, level) {
-		clear(next)
-		for {
-			var pushed float64
-			pushed, path = n.augment(s, t, level, next, path)
-			if pushed == 0 {
-				break
-			}
-			total += pushed
-		}
+	for n.levels(s, t, level, queue) {
+		copy(next, n.start)
+		total += n.block(s, t, level, next, &p)
 	}
 
 	return total
 }
 
 // levels sets the distance from s to each vertex over arcs with residual
-// capacity, or -1 for a vertex s can't reach, and reports whether t is
-// reached.
-func (n *network[T]) levels(s, t int, level []int) bool {
+// capacity, or -1 for a vertex it didn't visit, and reports whether t is
+// reached. It stops at t, since a vertex that isn't closer to s can't be on
+// a shortest path. When t isn't reached, it has visited every vertex that s
+// reaches. queue has room for every vertex.
+func (n *network) levels(s, t int32, level, queue []int32) bool {
 	for i := range level {
 		level[i] = -1
 	}
 	level[s] = 0
-	queue := []int{s}
+	queue[0] = s
 
-	for len(queue) > 0 {
-		u := queue[0]
-		queue = queue[1:]
-		for _, a := range n.out[u] {
-			v := n.head[a]
-			if level[v] < 0 && n.residual[a] > n.eps {
-				level[v] = level[u] + 1
-				queue = append(queue, v)
+	for read, write := 0, 1; read < write; read++ {
+		u := queue[read]
+		for a := n.start[u]; a < n.start[u+1]; a++ {
+			v := n.to[a]
+			if level[v] >= 0 || n.residual[a] <= n.eps {
+				continue
 			}
+			level[v] = level[u] + 1
+			if v == t {
+				return true
+			}
+			queue[write] = v
+			write++
 		}
 	}
 
-	return level[t] >= 0
+	return false
 }
 
-// augment finds one path from s to t in the level graph, sends as much as
-// its narrowest arc allows, and returns that amount, or 0 when no path is
-// left. next keeps the first arc of each vertex still worth trying, so the
-// arcs that lead nowhere are skipped for the rest of the phase. The search
-// keeps its own stack in path, so a long path can't overflow the call stack.
-func (n *network[T]) augment(s, t int, level, next, path []int) (float64, []int) {
-	path = path[:0]
-	for u := s; u != t; {
-		if a, ok := n.advance(u, level, next); ok {
-			path = append(path, a)
-			u = n.head[a]
-			continue
+// path is the path from the source that block is on. For each arc of the
+// path it keeps the limit of the vertex the arc leaves, and how much that
+// vertex had sent on before the arc was taken.
+type path struct {
+	arc   []int32
+	limit []float64
+	sent  []float64
+}
+
+// block sends flow from s to t through the level graph until every path is
+// blocked, and returns the total. next keeps the first arc of each vertex
+// still worth trying, so the arcs that lead nowhere are skipped for the rest
+// of the phase.
+//
+// This is the depth-first search of Dinic's algorithm as a loop, so a long
+// path can't overflow the call stack. A vertex on the path has a limit, the
+// most that can still reach it. An arc is updated once, when the search
+// leaves the vertex it leads to, with all that vertex sent on. So the start
+// of a path that many routes share is not walked again for each route.
+func (n *network) block(s, t int32, level, next []int32, p *path) float64 {
+	p.arc, p.limit, p.sent = p.arc[:0], p.limit[:0], p.sent[:0]
+	u, limit, sent := s, math.Inf(1), 0.0
+	for {
+		if u == t {
+			sent = limit
+		} else if limit-sent > n.eps {
+			if a, ok := n.advance(u, level, next); ok {
+				p.arc = append(p.arc, a)
+				p.limit = append(p.limit, limit)
+				p.sent = append(p.sent, sent)
+				u, limit, sent = n.to[a], min(limit-sent, n.residual[a]), 0
+				continue
+			}
+
+			// u leads nowhere for the rest of this phase.
+			level[u] = -1
 		}
 		if u == s {
-			return 0, path
+			return sent
 		}
 
-		// u leads nowhere in this phase. Step back and skip the arc into it.
-		level[u] = -1
-		a := path[len(path)-1]
-		path = path[:len(path)-1]
-		u = n.head[a^1]
-		next[u]++
+		// Step back over the arc into u and add what u sent on.
+		last := len(p.arc) - 1
+		a := p.arc[last]
+		n.residual[a] -= sent
+		n.residual[n.rev[a]] += sent
+		u, limit, sent = n.to[n.rev[a]], p.limit[last], p.sent[last]+sent
+		p.arc, p.limit, p.sent = p.arc[:last], p.limit[:last], p.sent[:last]
 	}
-
-	pushed := math.Inf(1)
-	for _, a := range path {
-		pushed = min(pushed, n.residual[a])
-	}
-	for _, a := range path {
-		n.residual[a] -= pushed
-		n.residual[a^1] += pushed
-	}
-
-	return pushed, path
 }
 
 // advance returns the first arc out of u, from next[u] on, that has residual
 // capacity and leads one level further.
-func (n *network[T]) advance(u int, level, next []int) (int, bool) {
-	for ; next[u] < len(n.out[u]); next[u]++ {
-		a := n.out[u][next[u]]
-		if n.residual[a] > n.eps && level[n.head[a]] == level[u]+1 {
-			return a, true
-		}
+func (n *network) advance(u int32, level, next []int32) (int32, bool) {
+	a, end := next[u], n.start[u+1]
+	for a < end && (n.residual[a] <= n.eps || level[n.to[a]] != level[u]+1) {
+		a++
 	}
+	next[u] = a
 
-	return 0, false
-}
-
-// minCut returns the edges of g with a positive capacity that lead from the
-// vertices s reaches in the residual graph to the rest, in AllEdges order.
-func (n *network[T]) minCut(g gograph.Graph[T], s int) []*gograph.Edge[T] {
-	reached := make([]bool, len(n.out))
-	reached[s] = true
-	stack := []int{s}
-	for len(stack) > 0 {
-		u := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for _, a := range n.out[u] {
-			if v := n.head[a]; !reached[v] && n.residual[a] > n.eps {
-				reached[v] = true
-				stack = append(stack, v)
-			}
-		}
-	}
-
-	var cut []*gograph.Edge[T]
-	for e := range gograph.Edges(g) {
-		a, ok := n.arcs[e]
-		if ok && n.capacity[a] > 0 && reached[n.head[a^1]] && !reached[n.head[a]] {
-			cut = append(cut, e)
-		}
-	}
-
-	return cut
+	return a, a < end
 }
