@@ -22,6 +22,10 @@ import (
 // even when the child comes earlier in GetAllVertices. A vertex with no
 // parents needs only its run of successes.
 //
+// query must not change the vertices or edges of g while Accept runs. The
+// parents and the vertex pointers in the result are those of g at the start
+// of the call.
+//
 // rounds is the maximum number of full passes. A vertex that hasn't reached
 // beta consecutive successes by the end of the last pass stays out of the
 // result, even if its parents are accepted. Accepted vertices aren't sampled
