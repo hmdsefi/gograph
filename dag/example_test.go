@@ -243,3 +243,27 @@ func ExampleHeaviestBranch() {
 	// Output:
 	// [genesis b1 b2 b3]
 }
+
+func ExampleAccept() {
+	g := gograph.New[string](gograph.Acyclic())
+	root := g.AddVertexByLabel("root")
+	child := g.AddVertexByLabel("child")
+	_, _ = g.AddEdge(root, child)
+
+	// Each round samples every vertex that isn't accepted yet once. Here the
+	// first sample of each vertex fails; sample is the number of peers a real
+	// query would ask.
+	samples := map[string]int{}
+	accepted, err := dag.Accept(g, func(v *gograph.Vertex[string], sample int) bool {
+		samples[v.Label()]++
+		return samples[v.Label()] > 1
+	}, 3, 2, 3)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(labels(accepted))
+
+	// Output:
+	// [root child]
+}
