@@ -17,8 +17,7 @@ var ErrInvalidK = errors.New("k is below 0")
 // The neighbors of a vertex are the distinct vertices it shares an edge with,
 // ignoring direction and self-loops. So directed and undirected graphs use the
 // same definition, and two directed edges between the same vertices count once.
-// Weights are ignored. A vertex without neighbors has core number 0. Edges of a
-// vertex whose label isn't equal to itself, such as NaN, are ignored.
+// Weights are ignored. A vertex without neighbors has core number 0.
 //
 // For an empty graph, CoreNumbers returns an empty map.
 //
@@ -164,27 +163,25 @@ func (n neighborLists) of(i int32) []int32 { return n.list[n.start[i]:n.start[i+
 // newNeighborLists ignores the direction of edges, skips self-loops and
 // lists each neighbor once.
 func newNeighborLists[T comparable](vertices []*gograph.Vertex[T], directed bool) neighborLists {
-	indexOf := make(map[T]int32, len(vertices))
+	// The index is by vertex and not by label. AllNeighbors yields the
+	// graph's own vertices, so a neighbor is found without reading its label,
+	// and a label that isn't equal to itself, such as NaN, is found too.
+	indexOf := make(map[*gograph.Vertex[T]]int32, len(vertices))
 	total := 0
 	for i, v := range vertices {
-		indexOf[v.Label()] = int32(i) //nolint:gosec // a vertex number fits in int32
+		indexOf[v] = int32(i) //nolint:gosec // a vertex number fits in int32
 		total += v.OutDegree()
 	}
 
 	// out is the neighbors each vertex lists, one vertex after the other.
 	// In an undirected graph a vertex lists every neighbor once, so without
 	// the self-loops this is already the result.
-	//
-	// A label that isn't equal to itself, such as NaN, can't be looked up. Skip
-	// its edges at both ends, or they would count for vertex 0.
 	n := neighborLists{start: make([]int32, len(vertices)+1)}
 	out := make([]int32, 0, total)
 	for i, v := range vertices {
-		if _, ok := indexOf[v.Label()]; ok {
-			for neighbor := range v.AllNeighbors() {
-				if j, ok := indexOf[neighbor.Label()]; ok && int(j) != i {
-					out = append(out, j)
-				}
+		for neighbor := range v.AllNeighbors() {
+			if j, ok := indexOf[neighbor]; ok && int(j) != i {
+				out = append(out, j)
 			}
 		}
 		n.start[i+1] = int32(len(out)) //nolint:gosec // an edge number fits in int32
