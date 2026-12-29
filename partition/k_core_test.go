@@ -139,24 +139,30 @@ func TestKCore_EmptyGraph(t *testing.T) {
 	}
 }
 
-// A NaN label can't be looked up, so its edges must not count for another vertex.
+// A NaN label can't be looked up, but its vertex has neighbors like any other.
 func TestKCore_NaNLabel(t *testing.T) {
 	for _, options := range [][]gograph.GraphOptionFunc{nil, {gograph.Directed()}} {
 		g := gograph.New[float64](options...)
-		for _, e := range [][2]float64{{0, 1}, {2, 3}, {2, math.NaN()}, {math.NaN(), 3}} {
+		for _, e := range [][2]float64{{0, 1}, {2, 3}, {2, math.NaN()}, {math.NaN(), 3}, {4, math.NaN()}} {
 			_, _ = g.AddEdge(gograph.NewVertex(e[0]), gograph.NewVertex(e[1]))
 		}
 
+		// Every vertex has a neighbor, and for 4 it is a NaN vertex only.
 		numbers := CoreNumbers(g)
-		for label := range 4 {
+		for label := range 5 {
 			if got := numbers[float64(label)]; got != 1 {
 				t.Fatalf("core number of %d = %d, want 1", label, got)
 			}
 		}
 
 		core, err := KCore(g, 1)
-		if err != nil || len(core) != 4 {
-			t.Fatalf("KCore(1) = %d vertices, %v, want 4", len(core), err)
+		if err != nil || len(core) != len(g.GetAllVertices()) {
+			t.Fatalf("KCore(1) = %d vertices, %v, want all %d", len(core), err, len(g.GetAllVertices()))
+		}
+
+		core, err = KCore(g, 2)
+		if err != nil || len(core) != 0 {
+			t.Fatalf("KCore(2) = %d vertices, %v, want none", len(core), err)
 		}
 	}
 }
