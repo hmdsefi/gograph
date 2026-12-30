@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `partition.KCore` returns the vertices of the k-core, in O(V+E) time. Both
   count distinct neighbors, ignoring direction and self-loops. The new
   `partition.ErrInvalidK` reports a k below 0. ([#190])
+- A new `centrality` package with `centrality.PageRank`, which scores vertices by
+  how often a random walk visits them, and `centrality.PersonalizedPageRank`,
+  which scores them by how closely they relate to the sources you give it.
+  `WithDamping`, `WithTolerance` and `WithMaxIterations` configure both, and
+  `centrality.ErrInvalidDamping`, `centrality.ErrInvalidTolerance` and
+  `centrality.ErrInvalidMaxIterations` report values out of range. ([#187])
 
 ## [0.12.0] - 2026-12-09
 
@@ -799,3 +805,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#223]: https://github.com/hmdsefi/gograph/issues/223
 [#318]: https://github.com/hmdsefi/gograph/pull/318
 [#190]: https://github.com/hmdsefi/gograph/issues/190
+[#187]: https://github.com/hmdsefi/gograph/issues/187
