@@ -14,6 +14,9 @@
 // back, forward or cross edge. Algorithms such as cycle finding and
 // topological sort by finish time are a loop over these events.
 //
+// BiasedWalks returns many random walks at once, each step of which also looks
+// at the vertex the walk just left, as node2vec does.
+//
 // Each vertex is the graph's own vertex, the one GetVertexByID returns for
 // its label. Changing the graph during a traversal isn't supported, with one
 // exception: a vertex removed from the graph after the traversal queued it

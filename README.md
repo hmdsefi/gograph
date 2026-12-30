@@ -364,6 +364,9 @@ for it.HasNext() {
 | [`NewClosestFirstIterator`](traverse#closest-first) | By shortest weighted distance from the start | [watch](https://gograph.dev/algorithms/closest-first/school-run) |
 | [`NewRandomWalkIterator`](traverse#random-walk) | A random walk that picks each edge in proportion to its weight in a weighted graph | [watch](https://gograph.dev/algorithms/random-walk/service-calls) |
 
+`traverse.BiasedWalks` returns many random walks at once and weighs each step by the vertex the
+walk just left, as node2vec does.
+
 The breadth-first, depth-first, closest-first and topological traversals also
 come as sequences for a `range` loop, so `break` stops one early and
 `slices.Collect` gathers it:
