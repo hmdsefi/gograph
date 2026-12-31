@@ -480,7 +480,7 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 
 | Function | Answers | Time | Demo |
 |---|---|---|---|
-| `Assign` | As many pairs between two sides as the edges allow, at the lowest total cost (Hungarian algorithm) | O(l·r·min(l, r)) for sides of l and r vertices | |
+| `Assign` | As many pairs between two sides as the edges allow, at the lowest total cost (Hungarian algorithm) | O(min(l, r)·(r + m·log(l+r))) for sides of l and r vertices and m allowed pairs | |
 
 **Grouping** (`unionfind` package)
 

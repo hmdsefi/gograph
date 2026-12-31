@@ -2,7 +2,6 @@ package matching
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"math"
 	"math/rand/v2"
@@ -254,6 +253,35 @@ func TestAssign_EveryMatching(t *testing.T) {
 	}
 }
 
+// TestAssign_CloseCosts has two costs into x that are one float64 step apart.
+func TestAssign_CloseCosts(t *testing.T) {
+	none := math.NaN()
+	costs := [][]float64{
+		{none, 1, none},
+		{math.Nextafter(6, 7), none, none},
+		{3, none, math.Nextafter(math.Nextafter(1, 2), 2)},
+		{none, 3, none},
+		{6, none, none},
+	}
+	left, right := []string{"a", "b", "c", "d", "e"}, []string{"x", "y", "z"}
+	g := gograph.New[string](gograph.Directed(), gograph.Weighted())
+	for l, row := range costs {
+		for r, cost := range row {
+			if !math.IsNaN(cost) {
+				_, _ = g.AddEdge(gograph.NewVertex(left[l]), gograph.NewVertex(right[r]), gograph.WithEdgeWeight(cost))
+			}
+		}
+	}
+	size, expected := cheapest(costs, 0, make([]bool, len(right)))
+	got, cost, err := Assign(g, left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != size || cost != expected {
+		t.Errorf("Expect %d pairs at a cost of %v, but got %v at %v", size, expected, got, cost)
+	}
+}
+
 func randomGraph(n int, seed uint64) (gograph.Graph[int], []int, []int) {
 	r := rand.New(rand.NewPCG(194, seed)) //nolint:gosec // seeded so runs are comparable
 	g := gograph.New[int](gograph.Directed(), gograph.Weighted())
@@ -281,17 +309,5 @@ func TestAssign_Repeatable(t *testing.T) {
 		if pairs, c, _ := Assign(g, left, right); !maps.Equal(pairs, first) || c != cost {
 			t.Fatalf("Expect the same pairs on every run, but got %v and %v", first, pairs)
 		}
-	}
-}
-
-func BenchmarkAssign(b *testing.B) {
-	for _, n := range []int{100, 300} {
-		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			g, left, right := randomGraph(n, 3)
-			b.ReportAllocs()
-			for b.Loop() {
-				_, _, _ = Assign(g, left, right)
-			}
-		})
 	}
 }

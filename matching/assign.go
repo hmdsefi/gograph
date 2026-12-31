@@ -40,114 +40,241 @@ var (
 // infinite weight on an edge from left to right returns ErrInvalidCost.
 //
 // It finds one pair at a time with a shortest path search, as the Hungarian
-// algorithm does. For l and r vertices on the two sides, that takes
-// O(l·r·min(l, r)) time, which is cubic when the sides are equal, and
-// O(l+r+E) space. That suits hundreds of vertices on a side, not many
-// thousands.
+// algorithm does. For l and r vertices on the two sides and m allowed pairs,
+// that takes O(min(l, r)·(r + m·log(l+r))) time and O(l+r+E) space. That suits
+// about a thousand vertices on a side when every pair is allowed, and several
+// thousand when each vertex has only a few allowed pairs.
 func Assign[T comparable](g gograph.Graph[T], left, right []T) (pairs map[T]T, cost float64, err error) {
-	c, err := listCosts(g, left, right)
+	s, err := listSides(g, left, right)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	m := newMatcher(c, len(left), len(right))
+	m := newMatcher(s.costs, len(left), len(right))
+	matched := 0
 	for m.augment() {
 		// Every round matches one more left vertex.
+		matched++
 	}
 
-	pairs = make(map[T]T)
+	pairs = make(map[T]T, matched)
 	for l, e := range m.edgeOf {
 		if e >= 0 {
-			pairs[left[l]] = right[c.to[e]]
-			cost += c.weight[e]
+			r := m.to[e]
+			pairs[left[l]] = right[r]
+			// m.cost is scaled by now, so read the weight again.
+			cost += g.GetEdge(s.left[l], s.right[r]).Weight()
 		}
 	}
 	return pairs, cost, nil
 }
 
 // costs holds the allowed pairs. Those of left vertex l are at start[l] up to
-// start[l+1]: to is the right vertex, and weight is the cost.
+// start[l+1]: to is the right vertex, and cost is the weight.
 type costs struct {
-	start  []int
-	to     []int
-	weight []float64
+	start []int32
+	to    []int32
+	cost  []float64
 }
 
-func listCosts[T comparable](g gograph.Graph[T], left, right []T) (costs, error) {
-	given := make(map[T]struct{}, len(left)+len(right))
-	for _, side := range [][]T{left, right} {
-		for _, label := range side {
-			if g.GetVertexByID(label) == nil {
-				return costs{}, gograph.ErrVertexDoesNotExist
-			}
-			if _, ok := given[label]; ok {
-				return costs{}, ErrInvalidSides
-			}
-			given[label] = struct{}{}
-		}
+// sides holds the vertices of the two sides and the allowed pairs.
+type sides[T comparable] struct {
+	left, right []*gograph.Vertex[T]
+	costs
+}
+
+func listSides[T comparable](g gograph.Graph[T], left, right []T) (sides[T], error) {
+	s := sides[T]{
+		left:  make([]*gograph.Vertex[T], len(left)),
+		right: make([]*gograph.Vertex[T], len(right)),
 	}
 
-	index := make(map[T]int, len(right))
-	for r, label := range right {
-		index[label] = r
-	}
-	c := costs{start: make([]int, 1, len(left)+1)}
-	for _, label := range left {
+	// index is the number of each right vertex, and -1 for a left one. It is
+	// by vertex and not by label: the neighbors of a vertex are the graph's
+	// own vertices, so they are found without hashing their labels.
+	index := make(map[*gograph.Vertex[T]]int32, len(left)+len(right))
+	total := 0
+	for l, label := range left {
 		v := g.GetVertexByID(label)
+		if v == nil {
+			return sides[T]{}, gograph.ErrVertexDoesNotExist
+		}
+		if _, ok := index[v]; ok {
+			return sides[T]{}, ErrInvalidSides
+		}
+		index[v] = -1
+		s.left[l] = v
+		total += v.OutDegree()
+	}
+	for r, label := range right {
+		v := g.GetVertexByID(label)
+		if v == nil {
+			return sides[T]{}, gograph.ErrVertexDoesNotExist
+		}
+		if _, ok := index[v]; ok {
+			return sides[T]{}, ErrInvalidSides
+		}
+		index[v] = int32(r) //nolint:gosec // a vertex number fits in int32
+		s.right[r] = v
+	}
+
+	// total is the most pairs there can be, so the arrays never grow.
+	s.start = make([]int32, len(left)+1)
+	s.to = make([]int32, 0, total)
+	s.cost = make([]float64, 0, total)
+	for l, v := range s.left {
 		for x := range v.AllNeighbors() {
-			r, ok := index[x.Label()]
-			if !ok {
+			r, ok := index[x]
+			if !ok || r < 0 {
 				continue
 			}
 			weight := g.GetEdge(v, x).Weight()
 			if math.IsNaN(weight) || math.IsInf(weight, 0) {
-				return costs{}, ErrInvalidCost
+				return sides[T]{}, ErrInvalidCost
 			}
-			c.to = append(c.to, r)
-			c.weight = append(c.weight, weight)
+			s.to = append(s.to, r)
+			s.cost = append(s.cost, weight)
 		}
-		c.start = append(c.start, len(c.to))
+		s.start[l+1] = int32(len(s.to)) //nolint:gosec // an edge number fits in int32
 	}
-	return c, nil
+	return s, nil
 }
 
 // matcher grows a matching one pair at a time. After each round the matching
 // is the cheapest one of its size.
 //
 // It keeps a price for each vertex, such that the reduced cost of an edge,
-// scaled - leftPrice - rightPrice, is never negative, and is 0 for a matched
-// edge. All unmatched left vertices have the same price, and unmatched right
-// vertices have price 0, so comparing paths by reduced cost is the same as
-// comparing them by cost.
+// cost - leftPrice - rightPrice, is never negative, and is 0 for a matched
+// edge. All unmatched left vertices have the same price, freePrice, and
+// unmatched right vertices have price 0, so comparing paths by reduced cost
+// is the same as comparing them by cost.
 type matcher struct {
-	costs
-	scaled []float64 // the weights, shifted and scaled to be between 0 and 2.
+	costs // the costs are shifted and scaled to be between 0 and 2.
 
-	edgeOf     []int // the matched edge of each left vertex, or -1.
-	partner    []int // the left vertex matched to each right vertex, or -1.
+	edgeOf     []int32 // the matched edge of each left vertex, or -1.
+	partner    []int32 // the left vertex matched to each right vertex, or -1.
 	leftPrice  []float64
 	rightPrice []float64
+	freePrice  float64
+	free       int // how many left vertices are unmatched.
+
+	// The edges into right vertex r from left vertices that may still be
+	// unmatched are in[inStart[r]:inEnd[r]], as a heap: the cheapest edge is
+	// on top, and the first one if several cost the same.
+	in             []entry
+	inStart, inEnd []int32
+	// lowest is the cost of the cheapest edge into each right vertex from an
+	// unmatched left vertex, or infinite.
+	lowest []float64
 
 	// what a search knows about each right vertex.
 	distance []float64 // the lowest reduced cost of a path to it so far.
-	via      []int     // the last edge of that path.
-	from     []int     // the left vertex that edge starts from.
-	done     []bool    // whether distance is final.
-	visited  []int     // the right vertices that are done, in order.
+	via      []int32   // the last edge of that path.
+	from     []int32   // the left vertex that edge starts from.
+	place    []int32   // where it is in heap, or unreached or done.
+	visited  []int32   // the right vertices that are done, in order.
+	heap     []entry   // the ones the search may still come to, nearest on top.
+	limit    float64   // the lowest distance of an unmatched right vertex so far.
+}
+
+const (
+	unreached = -1
+	done      = -2
+)
+
+// entry is an item of a heap: an edge with its cost and its left vertex, or
+// a right vertex with the distance to it.
+type entry struct {
+	key      float64
+	id, left int32
+}
+
+// before reports whether a leaves a heap before b: the lower key first, and
+// the lower id if the keys are equal.
+func (a entry) before(b entry) bool {
+	return a.key < b.key || a.key == b.key && a.id < b.id
+}
+
+// up moves the entry at i towards the top of the heap until the one above
+// leaves before it. place[id] follows every entry that moves.
+func up(heap []entry, i int32, place []int32) {
+	e := heap[i]
+	for i > 0 {
+		above := (i - 1) / 2
+		if !e.before(heap[above]) {
+			break
+		}
+		heap[i] = heap[above]
+		place[heap[i].id] = i
+		i = above
+	}
+	heap[i] = e
+	place[e.id] = i
+}
+
+// down moves the entry at i away from the top of the heap until it leaves
+// before both entries below it. If place isn't nil, place[id] follows every
+// entry that moves.
+func down(heap []entry, i int, place []int32) {
+	e := heap[i]
+	for {
+		below := 2*i + 1
+		if below >= len(heap) {
+			break
+		}
+		if below+1 < len(heap) && heap[below+1].before(heap[below]) {
+			below++
+		}
+		if !heap[below].before(e) {
+			break
+		}
+		heap[i] = heap[below]
+		if place != nil {
+			place[heap[i].id] = int32(i) //nolint:gosec // a vertex number fits in int32
+		}
+		i = below
+	}
+	heap[i] = e
+	if place != nil {
+		place[e.id] = int32(i) //nolint:gosec // a vertex number fits in int32
+	}
+}
+
+// order makes a heap of the entries.
+func order(heap []entry, place []int32) {
+	for i := len(heap)/2 - 1; i >= 0; i-- {
+		down(heap, i, place)
+	}
+}
+
+// pop takes the top entry off the heap.
+func pop(heap []entry, place []int32) []entry {
+	last := len(heap) - 1
+	heap[0] = heap[last]
+	heap = heap[:last]
+	if last > 0 {
+		down(heap, 0, place)
+	}
+	return heap
 }
 
 func newMatcher(c costs, left, right int) *matcher {
 	m := &matcher{
 		costs:      c,
-		scaled:     make([]float64, len(c.weight)),
-		edgeOf:     make([]int, left),
-		partner:    make([]int, right),
+		free:       left,
+		edgeOf:     make([]int32, left),
+		partner:    make([]int32, right),
 		leftPrice:  make([]float64, left),
 		rightPrice: make([]float64, right),
+		in:         make([]entry, len(c.to)),
+		inStart:    make([]int32, right+1),
+		inEnd:      make([]int32, right),
+		lowest:     make([]float64, right),
 		distance:   make([]float64, right),
-		via:        make([]int, right),
-		from:       make([]int, right),
-		done:       make([]bool, right),
+		via:        make([]int32, right),
+		from:       make([]int32, right),
+		place:      make([]int32, right),
+		heap:       make([]entry, 0, right),
 	}
 	for l := range m.edgeOf {
 		m.edgeOf[l] = -1
@@ -160,19 +287,66 @@ func newMatcher(c costs, left, right int) *matcher {
 	// weight does, so shifting the weights to make them positive keeps their
 	// order. Scaling them by a power of 2 first keeps sums from overflowing.
 	var largest float64
-	for _, w := range c.weight {
+	for _, w := range m.cost {
 		largest = max(largest, math.Abs(w))
 	}
 	_, exponent := math.Frexp(largest)
 	lowest := math.Inf(1)
-	for e, w := range c.weight {
-		m.scaled[e] = math.Ldexp(w, -exponent)
-		lowest = min(lowest, m.scaled[e])
+	for e, w := range m.cost {
+		m.cost[e] = math.Ldexp(w, -exponent)
+		lowest = min(lowest, m.cost[e])
 	}
-	for e := range m.scaled {
-		m.scaled[e] -= lowest
+	for e := range m.cost {
+		m.cost[e] -= lowest
+	}
+
+	// List the edges by their right vertex: count them, then fill them in.
+	for _, r := range m.to {
+		m.inStart[r+1]++
+	}
+	for r := range right {
+		m.inStart[r+1] += m.inStart[r]
+	}
+	copy(m.inEnd, m.inStart)
+	for l := range left {
+		for e := m.start[l]; e < m.start[l+1]; e++ {
+			r := m.to[e]
+			m.in[m.inEnd[r]] = entry{key: m.cost[e], id: e, left: int32(l)} //nolint:gosec // a vertex number fits in int32
+			m.inEnd[r]++
+		}
+	}
+	for r := range right {
+		order(m.in[m.inStart[r]:m.inEnd[r]], nil)
+		m.cheapest(int32(r)) //nolint:gosec // a vertex number fits in int32
 	}
 	return m
+}
+
+// cheapest brings the cheapest edge into r from an unmatched left vertex to
+// the top of its heap. It drops the edges from matched left vertices on the
+// way, since those stay matched.
+func (m *matcher) cheapest(r int32) {
+	heap := m.in[m.inStart[r]:m.inEnd[r]]
+	if len(heap) > 4*m.free {
+		// Most of these edges are from matched left vertices by now, and
+		// dropping them all at once is cheaper than one by one.
+		kept := heap[:0]
+		for _, e := range heap {
+			if m.edgeOf[e.left] < 0 {
+				kept = append(kept, e)
+			}
+		}
+		heap = kept
+		order(heap, nil)
+	}
+	for len(heap) > 0 && m.edgeOf[heap[0].left] >= 0 {
+		heap = pop(heap, nil)
+	}
+	m.inEnd[r] = m.inStart[r] + int32(len(heap)) //nolint:gosec // an edge number fits in int32
+	m.lowest[r] = math.Inf(1)
+	if len(heap) > 0 {
+		m.lowest[r] = heap[0].key
+	}
 }
 
 // augment matches one more left vertex, re-pairing others if that is cheaper.
@@ -182,69 +356,77 @@ func newMatcher(c costs, left, right int) *matcher {
 // nearest unmatched right vertex. A path goes from left to right over any
 // edge, and back over matched ones.
 func (m *matcher) augment() bool {
-	for r := range m.distance {
-		m.distance[r] = math.Inf(1)
-		m.done[r] = false
-	}
-	m.visited = m.visited[:0]
-	for l, e := range m.edgeOf {
-		if e < 0 {
-			m.relax(l, 0)
+	// The unmatched left vertices all have the same price, so the first edge
+	// of the best path to r is the cheapest one into r in every round. That
+	// makes the start of a round one step per right vertex, not one per edge.
+	m.limit = math.Inf(1)
+	for r, lowest := range m.lowest {
+		// rounding can leave a reduced cost just below 0
+		d := max(0, lowest-m.freePrice-m.rightPrice[r])
+		m.distance[r], m.place[r] = d, unreached
+		if m.partner[r] < 0 {
+			m.limit = min(m.limit, d)
 		}
 	}
+	// The search ends at an unmatched right vertex that is at most limit
+	// away, so it never comes to a vertex that is farther than that.
+	m.visited, m.heap = m.visited[:0], m.heap[:0]
+	for r, d := range m.distance {
+		if d > m.limit || m.inStart[r] == m.inEnd[r] {
+			continue
+		}
+		m.via[r], m.from[r] = m.in[m.inStart[r]].id, m.in[m.inStart[r]].left
+		m.place[r] = int32(len(m.heap))                      //nolint:gosec // a vertex number fits in int32
+		m.heap = append(m.heap, entry{key: d, id: int32(r)}) //nolint:gosec // a vertex number fits in int32
+	}
+	order(m.heap, m.place)
 
-	for {
-		r := m.nearest()
-		if r < 0 {
-			return false
-		}
+	for len(m.heap) > 0 {
+		r := m.heap[0].id
+		m.heap = pop(m.heap, m.place)
+		m.place[r] = done
 		if m.partner[r] < 0 {
 			m.reprice(m.distance[r])
 			m.flip(r)
 			return true
 		}
-		m.done[r] = true
 		m.visited = append(m.visited, r)
 		m.relax(m.partner[r], m.distance[r])
 	}
+	return false
 }
 
 // relax updates the distances of the right vertices next to l, which is at
 // the given distance itself.
-func (m *matcher) relax(l int, distance float64) {
+func (m *matcher) relax(l int32, distance float64) {
+	price := m.leftPrice[l]
 	for e := m.start[l]; e < m.start[l+1]; e++ {
 		r := m.to[e]
-		if m.done[r] {
+		if m.place[r] == done {
 			continue
 		}
 		// rounding can leave a reduced cost just below 0
-		d := distance + max(0, m.scaled[e]-m.leftPrice[l]-m.rightPrice[r])
-		if d < m.distance[r] {
-			m.distance[r], m.via[r], m.from[r] = d, e, l
+		d := distance + max(0, m.cost[e]-price-m.rightPrice[r])
+		if d >= m.distance[r] || d > m.limit {
+			continue
 		}
-	}
-}
-
-// nearest returns the first right vertex with the lowest distance that isn't
-// done, or -1 if a path leads to none.
-func (m *matcher) nearest() int {
-	nearest, lowest := -1, math.Inf(1)
-	for r, d := range m.distance {
-		if d < lowest && !m.done[r] {
-			nearest, lowest = r, d
+		m.distance[r], m.via[r], m.from[r] = d, e, l
+		if m.partner[r] < 0 {
+			m.limit = d
 		}
+		if m.place[r] == unreached {
+			m.place[r] = int32(len(m.heap)) //nolint:gosec // a vertex number fits in int32
+			m.heap = append(m.heap, entry{id: r})
+		}
+		m.heap[m.place[r]].key = d
+		up(m.heap, m.place[r], m.place)
 	}
-	return nearest
 }
 
 // reprice changes the prices so that the edges on the path found, which has
 // the given length, have a reduced cost of 0.
 func (m *matcher) reprice(length float64) {
-	for l, e := range m.edgeOf {
-		if e < 0 {
-			m.leftPrice[l] += length
-		}
-	}
+	m.freePrice += length
 	for _, r := range m.visited {
 		m.leftPrice[m.partner[r]] += length - m.distance[r]
 		m.rightPrice[r] -= length - m.distance[r]
@@ -253,14 +435,24 @@ func (m *matcher) reprice(length float64) {
 
 // flip matches the edges on the path to r that aren't matched, in place of
 // those that are.
-func (m *matcher) flip(r int) {
-	for r >= 0 {
+func (m *matcher) flip(r int32) {
+	for {
 		e, l := m.via[r], m.from[r]
 		previous := m.edgeOf[l]
 		m.edgeOf[l], m.partner[r] = e, l
-		r = -1
-		if previous >= 0 {
-			r = m.to[previous]
+		if previous < 0 {
+			// l starts the path, so it is the left vertex that is newly
+			// matched. The right vertices it was the cheapest for need
+			// another one.
+			m.leftPrice[l] = m.freePrice
+			m.free--
+			for out := m.start[l]; out < m.start[l+1]; out++ {
+				if x := m.to[out]; m.in[m.inStart[x]].id == out {
+					m.cheapest(x)
+				}
+			}
+			return
 		}
+		r = m.to[previous]
 	}
 }
