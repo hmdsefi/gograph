@@ -34,8 +34,9 @@ import (
 // The result holds only accepted vertices, once each, in the order of
 // GetAllVertices, as the graph's own vertex pointers. The same graph and the
 // same query results give the same accepted set on every run. An empty graph,
-// or one where no vertex is accepted, returns a nil slice and a nil error. It
-// runs in O(rounds·(V+E)) time and O(V+E) extra space.
+// or one where no vertex is accepted, returns a nil slice and a nil error.
+// It runs in O(V+E) time and uses O(V+E) extra space, plus one step for each
+// call of query.
 //
 // It returns gograph.ErrNotDirected for undirected graphs, and
 // gograph.ErrDAGHasCycle if the graph has a cycle, including a self-loop. A
@@ -57,61 +58,129 @@ func Accept[T comparable](
 		return nil, fmt.Errorf("dag: rounds must be at least 1, got %d", rounds)
 	}
 
-	levels, err := Levels(g)
-	if err != nil {
-		return nil, err
-	}
-	if len(levels) == 0 {
-		return nil, nil
+	if !g.IsDirected() {
+		return nil, gograph.ErrNotDirected
 	}
 
 	vertices := g.GetAllVertices()
-	topological := make([]*gograph.Vertex[T], 0, len(vertices))
-	for _, level := range levels {
-		topological = append(topological, level...)
+	if len(vertices) == 0 {
+		return nil, nil
 	}
-	parentsOf := incoming(g)
 
-	accepted := make(map[T]bool, len(vertices))
-	streak := make(map[T]int, len(vertices))
-	remaining := len(vertices)
-	for range rounds {
-		if remaining == 0 {
-			break
+	// A vertex is its number in GetAllVertices from here on. The index is by
+	// vertex and not by label: the ends of an edge are the graph's own
+	// vertices, so they are found without reading their labels, and a label
+	// that isn't equal to itself, such as NaN, is found too.
+	indexOf := make(map[*gograph.Vertex[T]]int32, len(vertices))
+	for i, v := range vertices {
+		indexOf[v] = int32(i) //nolint:gosec // a vertex number fits in int32
+	}
+
+	// The children of vertex i are children[start[i]:start[i+1]], side by
+	// side in one array. waiting[i] is the number of parents of i that
+	// aren't accepted yet.
+	edges := g.AllEdges()
+	from := make([]int32, len(edges))
+	start := make([]int32, len(vertices)+1)
+	for i, e := range edges {
+		from[i] = indexOf[e.Source()]
+		start[from[i]+1]++
+	}
+	for i := range vertices {
+		start[i+1] += start[i]
+	}
+	children := make([]int32, len(edges))
+	waiting := make([]int32, len(vertices))
+	next := append([]int32(nil), start[:len(vertices)]...)
+	for i, e := range edges {
+		child := indexOf[e.Destination()]
+		children[next[from[i]]] = child
+		next[from[i]]++
+		waiting[child]++
+	}
+
+	// todo is a stack of vertices whose children are still to be told. It
+	// first checks for a cycle: taking the vertices without parents, then
+	// those whose parents are all taken, must reach every vertex.
+	left := next
+	copy(left, waiting)
+	todo := make([]int32, 0, len(vertices))
+	for i, n := range left {
+		if n == 0 {
+			todo = append(todo, int32(i)) //nolint:gosec // a vertex number fits in int32
 		}
-		for _, v := range vertices {
-			label := v.Label()
-			if accepted[label] {
-				continue
+	}
+	taken := 0
+	for len(todo) > 0 {
+		i := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		taken++
+		for _, child := range children[start[i]:start[i+1]] {
+			left[child]--
+			if left[child] == 0 {
+				todo = append(todo, child)
 			}
-			if query(v, sample) {
-				streak[label]++
+		}
+	}
+	if taken != len(vertices) {
+		return nil, gograph.ErrDAGHasCycle
+	}
+
+	// open holds the vertices that aren't accepted yet, in the order of
+	// GetAllVertices. It reuses left, which the cycle check is done with.
+	open := left
+	for i := range open {
+		open[i] = int32(i) //nolint:gosec // a vertex number fits in int32
+	}
+	streak := make([]int, len(vertices))
+	accepted := make([]bool, len(vertices))
+	count := 0
+	for round := 0; round < rounds && len(open) > 0; round++ {
+		for _, i := range open {
+			if query(vertices[i], sample) {
+				streak[i]++
 			} else {
-				streak[label] = 0
+				streak[i] = 0
 			}
 		}
-		for _, v := range topological {
-			label := v.Label()
-			if accepted[label] || streak[label] < beta {
+
+		// Accept the vertices that are ready, and each time tell the
+		// children, since a child may have been waiting for this parent only.
+		for _, i := range open {
+			if accepted[i] || waiting[i] > 0 || streak[i] < beta {
 				continue
 			}
-			ready := true
-			for _, parent := range parentsOf(v) {
-				if !accepted[parent.Label()] {
-					ready = false
-					break
+			accepted[i] = true
+			todo = append(todo, i)
+			for len(todo) > 0 {
+				parent := todo[len(todo)-1]
+				todo = todo[:len(todo)-1]
+				count++
+				for _, child := range children[start[parent]:start[parent+1]] {
+					waiting[child]--
+					if waiting[child] == 0 && streak[child] >= beta {
+						accepted[child] = true
+						todo = append(todo, child)
+					}
 				}
 			}
-			if ready {
-				accepted[label] = true
-				remaining--
+		}
+
+		still := open[:0]
+		for _, i := range open {
+			if !accepted[i] {
+				still = append(still, i)
 			}
 		}
+		open = still
 	}
 
-	var result []*gograph.Vertex[T]
-	for _, v := range vertices {
-		if accepted[v.Label()] {
+	if count == 0 {
+		return nil, nil
+	}
+	result := make([]*gograph.Vertex[T], 0, count)
+	for i, v := range vertices {
+		if accepted[i] {
 			result = append(result, v)
 		}
 	}
