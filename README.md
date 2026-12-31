@@ -476,6 +476,12 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 |---|---|---|---|
 | `MaxFlow` | The most that can move from a source to a sink, and a minimum cut of the edges that limit it (Dinic's algorithm) | O(V²E) | |
 
+**Matching** (`matching` package)
+
+| Function | Answers | Time | Demo |
+|---|---|---|---|
+| `Assign` | As many pairs between two sides as the edges allow, at the lowest total cost (Hungarian algorithm) | O(min(l, r)·(r + m·log(l+r))) for sides of l and r vertices and m allowed pairs | |
+
 **Grouping** (`unionfind` package)
 
 | Function | Answers | Time | Demo |

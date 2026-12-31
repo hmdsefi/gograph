@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two stored copies share one capacity. A negative capacity returns
   `flow.ErrNegativeCapacity`, and a NaN or infinite one
   `flow.ErrInvalidCapacity`. ([#193])
+- New `matching` package. `matching.Assign` pairs the vertices of two sides: as
+  many pairs as the edges allow, at the lowest total cost, in
+  O(min(l, r)·(r + m·log(l+r))) time for sides of l and r vertices and m allowed
+  pairs. Costs are the edge weights and can be negative. A label given twice
+  returns `matching.ErrInvalidSides`, and a NaN or infinite cost
+  `matching.ErrInvalidCost`. ([#194])
 
 ## [0.12.0] - 2026-12-09
 
@@ -802,3 +808,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#223]: https://github.com/hmdsefi/gograph/issues/223
 [#318]: https://github.com/hmdsefi/gograph/pull/318
 [#193]: https://github.com/hmdsefi/gograph/issues/193
+[#194]: https://github.com/hmdsefi/gograph/issues/194
