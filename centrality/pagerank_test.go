@@ -157,6 +157,43 @@ func TestPageRank_Weights(t *testing.T) {
 	}
 }
 
+// TestPageRank_ManyWeightedEdges has more edges than are read from the graph
+// at a time, each with a weight of its own.
+func TestPageRank_ManyWeightedEdges(t *testing.T) {
+	const leaves = 150
+	var edges []edge
+	expected := map[string]float64{"hub": 0.5}
+	for i := 1; i <= leaves; i++ {
+		leaf := fmt.Sprintf("leaf %d", i)
+		edges = append(edges, edge{"hub", leaf, float64(i)}, edge{leaf, "hub", 1})
+		expected[leaf] = 0.5 * float64(i) / (leaves * (leaves + 1) / 2)
+	}
+	g := newGraph(edges, gograph.Directed(), gograph.Weighted())
+
+	// One step from the hub alone: half of the walk restarts at the hub, and
+	// the other half follows one of its edges.
+	scores := mustPersonalize(t, g, []string{"hub"}, WithDamping(0.5), WithMaxIterations(1))
+	expectScores(t, scores, expected, 1e-12)
+}
+
+// TestPageRank_NaNLabel has a neighbor whose label isn't equal to itself, so
+// it can't be found by its label.
+func TestPageRank_NaNLabel(t *testing.T) {
+	g := gograph.New[float64](gograph.Directed())
+	if _, err := g.AddEdge(gograph.NewVertex(1.0), gograph.NewVertex(math.NaN())); err != nil {
+		t.Fatal(err)
+	}
+	scores, err := PageRank(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for label, score := range scores {
+		if math.IsNaN(label) != (score > 0.5) {
+			t.Errorf("Expect only the vertex with the NaN label to score above 0.5, but %v scores %v", label, score)
+		}
+	}
+}
+
 func TestPageRank_ZeroDamping(t *testing.T) {
 	g := newGraph(triangle, gograph.Directed())
 	expectScores(t, mustRank(t, g, WithDamping(0)), map[string]float64{"A": 1.0 / 3, "B": 1.0 / 3, "C": 1.0 / 3}, 1e-12)

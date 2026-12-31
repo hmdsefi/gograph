@@ -103,7 +103,7 @@ func PageRank[T comparable](g gograph.Graph[T], opts ...Option) (map[T]float64, 
 	for i := range restart {
 		restart[i] = 1 / float64(len(vertices))
 	}
-	return rank(g, vertices, restart, o), nil
+	return rank(g, vertices, indexVertices(vertices), restart, o), nil
 }
 
 // PersonalizedPageRank is PageRank for a walk that restarts at one of sources,
@@ -122,31 +122,38 @@ func PersonalizedPageRank[T comparable](g gograph.Graph[T], sources []T, opts ..
 		return nil, err
 	}
 
-	distinct := make(map[T]struct{}, len(sources))
+	vertices := g.GetAllVertices()
+	indexOf := indexVertices(vertices)
+
+	// restart marks each source with 1 first, so a source given twice is
+	// counted once, and gets its share once the number of sources is known.
+	restart := make([]float64, len(vertices))
+	distinct := make([]int32, 0, len(sources))
 	for _, label := range sources {
-		if g.GetVertexByID(label) == nil {
+		i, ok := indexOf[g.GetVertexByID(label)]
+		if !ok {
 			return nil, gograph.ErrVertexDoesNotExist
 		}
-		distinct[label] = struct{}{}
+		if restart[i] == 0 {
+			restart[i] = 1
+			distinct = append(distinct, i)
+		}
 	}
 	if len(distinct) == 0 {
 		return nil, gograph.ErrVertexDoesNotExist
 	}
-
-	vertices := g.GetAllVertices()
-	restart := make([]float64, len(vertices))
-	for i, v := range vertices {
-		if _, ok := distinct[v.Label()]; ok {
-			restart[i] = 1 / float64(len(distinct))
-		}
+	for _, i := range distinct {
+		restart[i] = 1 / float64(len(distinct))
 	}
-	return rank(g, vertices, restart, o), nil
+	return rank(g, vertices, indexOf, restart, o), nil
 }
 
 // rank runs the power iteration. restart holds the chance of restarting at
 // each vertex, and is where the walk begins too.
-func rank[T comparable](g gograph.Graph[T], vertices []*gograph.Vertex[T], restart []float64, o options) map[T]float64 {
-	s := listSteps(g, vertices)
+func rank[T comparable](
+	g gograph.Graph[T], vertices []*gograph.Vertex[T], indexOf map[*gograph.Vertex[T]]int32, restart []float64, o options,
+) map[T]float64 {
+	s := listSteps(g, vertices, indexOf)
 	scores := append([]float64(nil), restart...)
 	next := make([]float64, len(vertices))
 	for range o.maxIterations {
@@ -164,45 +171,88 @@ func rank[T comparable](g gograph.Graph[T], vertices []*gograph.Vertex[T], resta
 	return result
 }
 
+// indexVertices numbers the vertices by their place in GetAllVertices. The
+// index is by vertex and not by label: AllNeighbors and the ends of an edge
+// are the graph's own vertices, so they are found without reading their
+// labels, and a label that isn't equal to itself, such as NaN, is found too.
+func indexVertices[T comparable](vertices []*gograph.Vertex[T]) map[*gograph.Vertex[T]]int32 {
+	indexOf := make(map[*gograph.Vertex[T]]int32, len(vertices))
+	for i, v := range vertices {
+		indexOf[v] = int32(i) //nolint:gosec // a vertex number fits in int32
+	}
+	return indexOf
+}
+
 // steps holds the edges the walk can follow. Those of vertex i are at
-// start[i] up to start[i+1]: to is where each leads, and chance is how likely
-// it is among them. The chances of a vertex sum to 1.
+// start[i] up to start[i+1], and to is where each leads. In a weighted graph,
+// chance is how likely each one is among the edges of its vertex, and the
+// chances of a vertex sum to 1. In an unweighted graph chance is nil, and
+// every edge of a vertex is equally likely.
 type steps struct {
-	start  []int
-	to     []int
+	start  []int32
+	to     []int32
 	chance []float64
 }
 
-func listSteps[T comparable](g gograph.Graph[T], vertices []*gograph.Vertex[T]) steps {
-	index := make(map[T]int, len(vertices))
+func listSteps[T comparable](g gograph.Graph[T], vertices []*gograph.Vertex[T], indexOf map[*gograph.Vertex[T]]int32) steps {
 	edges := 0
-	for i, v := range vertices {
-		index[v.Label()] = i
+	for _, v := range vertices {
 		edges += v.OutDegree()
 	}
+	s := steps{start: make([]int32, len(vertices)+1), to: make([]int32, 0, edges)}
 
-	s := steps{
-		start:  make([]int, 1, len(vertices)+1),
-		to:     make([]int, 0, edges),
-		chance: make([]float64, 0, edges),
-	}
-	weighted := g.IsWeighted()
-	for _, v := range vertices {
-		first := len(s.to)
-		for x := range v.AllNeighbors() {
-			weight := 1.0
-			if weighted {
-				weight = g.GetEdge(v, x).Weight()
+	if !g.IsWeighted() {
+		for i, v := range vertices {
+			for x := range v.AllNeighbors() {
+				s.to = append(s.to, indexOf[x])
 			}
-			if weight > 0 {
-				s.to = append(s.to, index[x.Label()])
+			s.start[i+1] = int32(len(s.to)) //nolint:gosec // an edge number fits in int32
+		}
+		return s
+	}
+
+	// Edges gives the edges grouped by their source, in the order of
+	// vertices, so source only moves forward.
+	s.chance = make([]float64, 0, edges)
+	source := 0
+	read := func(batch []*gograph.Edge[T]) {
+		for _, e := range batch {
+			for vertices[source] != e.Source() {
+				source = s.end(source)
+			}
+			if weight := e.Weight(); weight > 0 {
+				s.to = append(s.to, indexOf[e.Destination()])
 				s.chance = append(s.chance, weight)
 			}
 		}
-		toChances(s.chance[first:])
-		s.start = append(s.start, len(s.to))
+	}
+
+	// Every edge is an object of its own on the heap, so reading its weight
+	// is likely a cache miss. Reading a batch of edges in a loop of its own
+	// is about twice as fast as reading each one inside the loop over Edges,
+	// between the map lookups that find the next edge.
+	batch := make([]*gograph.Edge[T], 0, 64)
+	for e := range gograph.Edges(g) {
+		batch = append(batch, e)
+		if len(batch) == cap(batch) {
+			read(batch)
+			batch = batch[:0]
+		}
+	}
+	read(batch)
+	for source < len(vertices) {
+		source = s.end(source)
 	}
 	return s
+}
+
+// end closes the steps of vertex i, which are the last ones added: it turns
+// their weights into chances and marks where the steps of the next vertex
+// start. It returns the number of that vertex.
+func (s *steps) end(i int) int {
+	toChances(s.chance[s.start[i]:])
+	s.start[i+1] = int32(len(s.to)) //nolint:gosec // an edge number fits in int32
+	return i + 1
 }
 
 // toChances scales positive weights so that they sum to 1. It divides by the
@@ -235,12 +285,20 @@ func (s steps) iterate(scores, next, restart []float64, damping float64) float64
 	stuck := 0.0 // the share of the walk at vertices without an edge to follow.
 	for i, score := range scores {
 		first, end := s.start[i], s.start[i+1]
-		if first == end {
+		switch {
+		case first == end:
 			stuck += score
-			continue
-		}
-		for e := first; e < end; e++ {
-			next[s.to[e]] += score * s.chance[e]
+		case s.chance == nil:
+			// Every edge of the vertex gets the same share of its score.
+			share := score * (1 / float64(end-first))
+			for _, x := range s.to[first:end] {
+				next[x] += share
+			}
+		default:
+			chance := s.chance[first:end]
+			for e, x := range s.to[first:end] {
+				next[x] += score * chance[e]
+			}
 		}
 	}
 
