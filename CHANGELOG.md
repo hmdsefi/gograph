@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `partition.KCore` returns the vertices of the k-core, in O(V+E) time. Both
   count distinct neighbors, ignoring direction and self-loops. The new
   `partition.ErrInvalidK` reports a k below 0. ([#190])
+- `partition.Louvain` splits a graph into communities by raising the modularity
+  greedily. Every community is connected, and a graph built the same way gives
+  the same communities on every run. Edge weights count as strength, and a
+  directed graph is read as undirected. `partition.WithResolution` favors
+  smaller or larger communities, and `partition.ErrInvalidResolution` reports a
+  resolution that isn't positive and finite. ([#188])
 
 ## [0.12.0] - 2026-12-09
 
@@ -798,4 +804,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#317]: https://github.com/hmdsefi/gograph/pull/317
 [#223]: https://github.com/hmdsefi/gograph/issues/223
 [#318]: https://github.com/hmdsefi/gograph/pull/318
+[#188]: https://github.com/hmdsefi/gograph/issues/188
 [#190]: https://github.com/hmdsefi/gograph/issues/190
