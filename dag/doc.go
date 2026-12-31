@@ -66,12 +66,12 @@
 // # Behavior
 //
 // Descendants, Ancestors, Affected, Sources and Sinks work on any directed
-// graph, including graphs with cycles. Levels, NewTracker, CriticalPath and
-// HeaviestBranch return gograph.ErrDAGHasCycle for a graph with a cycle,
-// since its vertices can't run in dependency order. All functions return
-// gograph.ErrNotDirected for undirected graphs, and an error that matches
-// gograph.ErrVertexDoesNotExist with errors.Is if a label is not in the
-// graph.
+// graph, including graphs with cycles. Levels, NewTracker, CriticalPath,
+// HeaviestBranch and Accept return gograph.ErrDAGHasCycle for a graph with a
+// cycle, since its vertices can't run in dependency order. All functions
+// return gograph.ErrNotDirected for undirected graphs, and an error that
+// matches gograph.ErrVertexDoesNotExist with errors.Is if a label is not in
+// the graph.
 //
 // Sources and Sinks follow the order of GetAllVertices. Vertices on a cycle
 // are never sources or sinks, a self-loop counts as an incoming and an
