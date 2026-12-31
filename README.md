@@ -472,6 +472,13 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 | [`CoreNumbers`](partition/k-core.md) | How deep each vertex sits in the dense part of the graph | O(V + E) | |
 | [`KCore`](partition/k-core.md) | The vertices that keep at least k neighbors among themselves | O(V + E) | |
 
+**Centrality** (`centrality` package)
+
+| Function | Answers | Time | Demo |
+|---|---|---|---|
+| `PageRank` | Which vertices a random walk visits most | O(V+E) per iteration, up to 100 by default | |
+| `PersonalizedPageRank` | Which vertices relate most closely to a few you choose | O(V+E) per iteration, up to 100 by default | |
+
 **Grouping** (`unionfind` package)
 
 | Function | Answers | Time | Demo |
