@@ -183,6 +183,23 @@ func TestBiasedWalks_ExtremeWeights(t *testing.T) {
 		expectShare(t, walks, 2, "A", 0.5)
 		expectShare(t, walks, 2, "C", 0.5)
 	})
+
+	t.Run("subnormal weights", func(t *testing.T) {
+		g := walkGraph([]weightedEdge{{"A", "B", 1e-310}, {"A", "C", 2e-310}}, gograph.Weighted())
+		walks := mustWalk(t, g, WithSources("A"), WithWalks(5000), WithWalkLength(2), seeded())
+		expectShare(t, walks, 1, "B", 1.0/3)
+		expectShare(t, walks, 1, "C", 2.0/3)
+	})
+
+	t.Run("subnormal bias", func(t *testing.T) {
+		// Both the step back to A and the one on to C have a weight of 1e300.
+		g := walkGraph([]weightedEdge{{"A", "B", 1}, {"B", "A", 1e-10}, {"B", "C", 1e300}},
+			gograph.Directed(), gograph.Weighted())
+		walks := mustWalk(t, g, WithSources("A"), WithWalks(5000), WithWalkLength(3),
+			WithReturn(1e-310), seeded())
+		expectShare(t, walks, 2, "A", 0.5)
+		expectShare(t, walks, 2, "C", 0.5)
+	})
 }
 
 func TestBiasedWalks_Return(t *testing.T) {

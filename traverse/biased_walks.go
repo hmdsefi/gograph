@@ -189,8 +189,8 @@ func newBiasedWalker[T comparable](g gograph.Graph[T], o walkOptions) *biasedWal
 		graph:    g,
 		weighted: g.IsWeighted(),
 		rand:     o.rand,
-		back:     -math.Log(o.p),
-		far:      -math.Log(o.q),
+		back:     -logOf(o.p),
+		far:      -logOf(o.q),
 	}
 }
 
@@ -277,6 +277,14 @@ func (w *biasedWalker[T]) collect(v *gograph.Vertex[T]) float64 {
 	return largest
 }
 
+// logOf returns the logarithm of a positive, finite x. On some platforms,
+// math.Log is wrong for numbers below the smallest normal float64, so x is
+// split into a fraction and an exponent first.
+func logOf(x float64) float64 {
+	fraction, exponent := math.Frexp(x)
+	return math.Log(fraction) + float64(exponent)*math.Ln2
+}
+
 // logWeight returns the logarithm of the weight, or negative infinity for a
 // weight that is never picked. If the largest weight is infinite, only
 // infinite weights are picked, each with a logarithm of 0.
@@ -285,7 +293,7 @@ func logWeight(weight, largest float64) float64 {
 	case !(weight > 0):
 		return math.Inf(-1)
 	case !math.IsInf(largest, 1):
-		return math.Log(weight)
+		return logOf(weight)
 	case math.IsInf(weight, 1):
 		return 0
 	default:
