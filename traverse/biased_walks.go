@@ -1,6 +1,7 @@
 package traverse
 
 import (
+	crand "crypto/rand"
 	"errors"
 	"math"
 	"math/rand/v2"
@@ -77,7 +78,7 @@ func WithSources[T comparable](labels ...T) WalkOption {
 
 // WithRand sets the source of randomness. The same graph, options and source
 // state give the same walks. When r is nil, which is the default, the walks
-// use crypto/rand, as NewRandomWalkIterator does.
+// use a generator that BiasedWalks seeds from crypto/rand.
 func WithRand(r *rand.Rand) WalkOption {
 	return func(o *walkOptions) { o.rand = r }
 }
@@ -113,8 +114,11 @@ func WithRand(r *rand.Rand) WalkOption {
 // A source that isn't in the graph returns gograph.ErrVertexDoesNotExist. See
 // the options for the other errors.
 //
-// A step takes O(OutDegree) time, so n walks of length l take O(n·l·d) time
-// for a largest out-degree d. Extra space is O(V+d), plus the walks returned.
+// A step takes O(OutDegree) time for the current and the previous vertex, so
+// n walks of length l take O(n·l·d) time for a largest out-degree d. The
+// neighbors of a vertex and the weights of its edges are read once and kept,
+// so extra space is O(V+E) for the part of the graph the walks reach, plus
+// the walks returned.
 func BiasedWalks[T comparable](g gograph.Graph[T], opts ...WalkOption) ([][]*gograph.Vertex[T], error) {
 	o := walkOptions{walks: 10, length: 10, p: 1, q: 1}
 	for _, opt := range opts {
@@ -127,7 +131,7 @@ func BiasedWalks[T comparable](g gograph.Graph[T], opts ...WalkOption) ([][]*gog
 		return nil, ErrInvalidBias
 	}
 
-	sources, err := walkSources(g, o.sources)
+	sources, err := walkSources(g, o.sources, o.walks)
 	if err != nil {
 		return nil, err
 	}
@@ -147,11 +151,19 @@ func isPositiveFinite(f float64) bool {
 	return f > 0 && !math.IsInf(f, 1)
 }
 
-// walkSources returns the vertices of the labels, or every vertex of the
-// graph when labels is nil.
-func walkSources[T comparable](g gograph.Graph[T], labels any) ([]*gograph.Vertex[T], error) {
+// walkSources returns the vertices of the labels. When labels is nil, it
+// returns the first n vertices of the graph, or all of them if there are
+// fewer, since n walks begin at no more than n vertices.
+func walkSources[T comparable](g gograph.Graph[T], labels any, n int) ([]*gograph.Vertex[T], error) {
 	if labels == nil {
-		return g.GetAllVertices(), nil
+		out := make([]*gograph.Vertex[T], 0, min(n, int(g.Order())))
+		for v := range gograph.Vertices(g) {
+			if len(out) == n {
+				break
+			}
+			out = append(out, v)
+		}
+		return out, nil
 	}
 
 	typed, ok := labels.([]T)
@@ -169,95 +181,128 @@ func walkSources[T comparable](g gograph.Graph[T], labels any) ([]*gograph.Verte
 	return out, nil
 }
 
-// biasedWalker draws the steps of the walks. It keeps its buffers between
-// steps.
+// biasedWalker draws the steps of the walks. It numbers the vertices in the
+// order the walks meet them, and reads the neighbors of a vertex, and the
+// weights of the edges to them, once: the first time a walk steps from it.
 type biasedWalker[T comparable] struct {
 	graph    gograph.Graph[T]
 	weighted bool
+	biased   bool // whether p or q isn't 1.
 	rand     *rand.Rand
 
 	// the logarithms of the factors 1/p and 1/q. The factor of a neighbor of
 	// the previous vertex is 1, so its logarithm is 0.
 	back, far float64
 
-	neighbors []*gograph.Vertex[T] // the candidates of the current step.
-	weights   []float64            // the weight of each candidate.
+	// A vertex is its number from here on. The index is by vertex and not by
+	// label, so no label is hashed.
+	indexOf  map[*gograph.Vertex[T]]int32
+	vertices []*gograph.Vertex[T]
+	lists    []walkList
+
+	// to holds the neighbors of the vertices read so far, one vertex after
+	// the other. In a weighted graph, logs holds the logarithm of the weight
+	// of the edge to each of them.
+	to   []int32
+	logs []float64
+
+	// seen[x] is stamp when x is a neighbor of the vertex the walk just left.
+	seen  []int
+	stamp int
+
+	weights []float64 // the weight of each candidate of the current step.
+	path    []int32   // the walk so far.
+}
+
+// walkList says where the neighbors of a vertex are in to and logs.
+type walkList struct {
+	start int
+	count int32
+	read  bool
+	flat  bool // no edge has a positive weight, so each is equally likely.
 }
 
 func newBiasedWalker[T comparable](g gograph.Graph[T], o walkOptions) *biasedWalker[T] {
-	return &biasedWalker[T]{
+	w := &biasedWalker[T]{
 		graph:    g,
 		weighted: g.IsWeighted(),
 		rand:     o.rand,
 		back:     -logOf(o.p),
 		far:      -logOf(o.q),
 	}
+	w.biased = w.back != 0 || w.far != 0
+	if w.rand == nil {
+		// One seed from crypto/rand for the whole call, in place of a read
+		// from it for every step.
+		var seed [32]byte
+		_, _ = crand.Read(seed[:])
+		w.rand = rand.New(rand.NewChaCha8(seed)) //nolint:gosec // seeded from crypto/rand
+	}
+
+	// Walks with at least as many vertices as the graph are likely to read
+	// most of it, so they get room for all of it at once. Fewer walks start
+	// small and grow with what they read.
+	vertices, edges := 0, 0
+	if n := int(g.Order()); o.walks >= n/o.length {
+		vertices, edges = n, int(g.Size())
+	}
+	w.indexOf = make(map[*gograph.Vertex[T]]int32, vertices)
+	w.vertices = make([]*gograph.Vertex[T], 0, vertices)
+	w.lists = make([]walkList, 0, vertices)
+	w.to = make([]int32, 0, edges)
+	if w.weighted {
+		w.logs = make([]float64, 0, edges)
+	}
+	if w.biased {
+		w.seen = make([]int, 0, vertices)
+	}
+	return w
 }
 
 func (w *biasedWalker[T]) walk(start *gograph.Vertex[T], length int) []*gograph.Vertex[T] {
-	walk := []*gograph.Vertex[T]{start}
-	var previous *gograph.Vertex[T]
-	current := start
-	for len(walk) < length {
+	previous, current := int32(-1), w.number(start)
+	w.path = append(w.path[:0], current)
+	for len(w.path) < length {
 		next := w.step(previous, current)
-		if next == nil {
+		if next < 0 {
 			break
 		}
-		walk = append(walk, next)
+		w.path = append(w.path, next)
 		previous, current = current, next
+	}
+
+	// the length is known now, so the walk is allocated once
+	walk := make([]*gograph.Vertex[T], len(w.path))
+	for i, v := range w.path {
+		walk[i] = w.vertices[v]
 	}
 	return walk
 }
 
-// step picks the vertex after current, or returns nil if current has no
-// outgoing edge. previous is nil in the first step of a walk.
-func (w *biasedWalker[T]) step(previous, current *gograph.Vertex[T]) *gograph.Vertex[T] {
-	largest := w.collect(current)
-	if len(w.neighbors) == 0 {
-		return nil
+// number returns the number of v, and gives it the next one if it has none.
+func (w *biasedWalker[T]) number(v *gograph.Vertex[T]) int32 {
+	if i, ok := w.indexOf[v]; ok {
+		return i
 	}
-	if largest <= 0 {
-		return w.neighbors[w.index(len(w.neighbors))]
+	i := int32(len(w.vertices)) //nolint:gosec // a vertex number fits in int32
+	w.indexOf[v] = i
+	w.vertices = append(w.vertices, v)
+	w.lists = append(w.lists, walkList{})
+	if w.biased {
+		w.seen = append(w.seen, 0)
 	}
-
-	// Adding logarithms instead of multiplying keeps the products from
-	// overflowing or all becoming 0. Dividing them by the largest product
-	// then gives at least one neighbor a weight of 1.
-	best := math.Inf(-1)
-	for i, x := range w.neighbors {
-		w.weights[i] = logWeight(w.weights[i], largest)
-		if !math.IsInf(w.weights[i], -1) {
-			w.weights[i] += w.bias(previous, x)
-		}
-		best = max(best, w.weights[i])
-	}
-	var total float64
-	for i := range w.weights {
-		w.weights[i] = math.Exp(w.weights[i] - best)
-		total += w.weights[i]
-	}
-
-	// find the neighbor that corresponds to a random weight in [0, total)
-	target := w.fraction() * total
-	var last *gograph.Vertex[T]
-	for i, x := range w.neighbors {
-		if w.weights[i] == 0 {
-			continue
-		}
-		if target -= w.weights[i]; target < 0 {
-			return x
-		}
-		last = x
-	}
-
-	// rounding can leave a remainder after the last neighbor
-	return last
+	return i
 }
 
-// collect fills the buffers with the neighbors of v and the weights of the
-// edges to them, and returns the largest weight.
-func (w *biasedWalker[T]) collect(v *gograph.Vertex[T]) float64 {
-	w.neighbors, w.weights = w.neighbors[:0], w.weights[:0]
+// neighbors returns the neighbors of vertex i. The first call for a vertex
+// reads them from the graph, with the weights of the edges to them.
+func (w *biasedWalker[T]) neighbors(i int32) walkList {
+	if w.lists[i].read {
+		return w.lists[i]
+	}
+
+	v := w.vertices[i]
+	start := len(w.to)
 	var largest float64
 	for x := range v.AllNeighbors() {
 		weight := 1.0
@@ -267,14 +312,104 @@ func (w *biasedWalker[T]) collect(v *gograph.Vertex[T]) float64 {
 				continue
 			}
 			weight = edge.Weight()
+			w.logs = append(w.logs, weight)
 		}
-		w.neighbors = append(w.neighbors, x)
-		w.weights = append(w.weights, weight)
+		w.to = append(w.to, w.number(x))
 		if weight > largest {
 			largest = weight
 		}
 	}
-	return largest
+	list := walkList{
+		start: start,
+		count: int32(len(w.to) - start), //nolint:gosec // a number of neighbors fits in int32
+		read:  true,
+		flat:  largest <= 0,
+	}
+
+	// the largest weight is known now, so the weights can become logarithms
+	if w.weighted && !list.flat {
+		for j := start; j < len(w.logs); j++ {
+			w.logs[j] = logWeight(w.logs[j], largest)
+		}
+	}
+
+	w.lists[i] = list
+	return list
+}
+
+// step picks the vertex after current, or returns -1 if current has no
+// outgoing edge. previous is -1 in the first step of a walk.
+func (w *biasedWalker[T]) step(previous, current int32) int32 {
+	list := w.neighbors(current)
+	to := w.to[list.start : list.start+int(list.count)]
+	if len(to) == 0 {
+		return -1
+	}
+	if list.flat {
+		return to[w.rand.IntN(len(to))]
+	}
+	biased := w.biased && previous >= 0
+	if !w.weighted && !biased {
+		// Every candidate has a weight of 1, so the random weight in
+		// [0, len(to)) falls on the candidate at its whole part.
+		return to[int(w.rand.Float64()*float64(len(to)))]
+	}
+	if biased {
+		w.mark(previous)
+	}
+
+	// Adding logarithms instead of multiplying keeps the products from
+	// overflowing or all becoming 0. Dividing them by the largest product
+	// then gives at least one neighbor a weight of 1.
+	w.weights = w.weights[:0]
+	best := math.Inf(-1)
+	for j, x := range to {
+		var weight float64 // the logarithm of the weight 1 of an unweighted edge
+		if w.weighted {
+			weight = w.logs[list.start+j]
+		}
+		if biased && !math.IsInf(weight, -1) {
+			switch {
+			case x == previous:
+				weight += w.back
+			case w.seen[x] != w.stamp:
+				weight += w.far
+			}
+		}
+		w.weights = append(w.weights, weight)
+		best = max(best, weight)
+	}
+	var total float64
+	for j := range w.weights {
+		w.weights[j] = math.Exp(w.weights[j] - best)
+		total += w.weights[j]
+	}
+
+	// find the neighbor that corresponds to a random weight in [0, total)
+	target := w.rand.Float64() * total
+	last := int32(-1)
+	for j, x := range to {
+		if w.weights[j] == 0 {
+			continue
+		}
+		if target -= w.weights[j]; target < 0 {
+			return x
+		}
+		last = x
+	}
+
+	// rounding can leave a remainder after the last neighbor
+	return last
+}
+
+// mark sets seen to stamp for the neighbors of vertex i, which a walk has
+// stepped from, so they are read already.
+func (w *biasedWalker[T]) mark(i int32) {
+	w.stamp++
+	list := w.lists[i]
+	for _, x := range w.to[list.start : list.start+int(list.count)] {
+		w.seen[x] = w.stamp
+	}
 }
 
 // logOf returns the logarithm of a positive, finite x. On some platforms,
@@ -299,34 +434,4 @@ func logWeight(weight, largest float64) float64 {
 	default:
 		return math.Inf(-1)
 	}
-}
-
-// bias returns the logarithm of the factor for a step to x after a step from previous.
-func (w *biasedWalker[T]) bias(previous, x *gograph.Vertex[T]) float64 {
-	switch {
-	case previous == nil:
-		return 0
-	case x.Label() == previous.Label():
-		return w.back
-	case w.graph.GetEdge(previous, x) != nil:
-		return 0
-	default:
-		return w.far
-	}
-}
-
-// index returns a random integer in [0, n).
-func (w *biasedWalker[T]) index(n int) int {
-	if w.rand == nil {
-		return randomIndex(n)
-	}
-	return w.rand.IntN(n)
-}
-
-// fraction returns a random number in [0, 1).
-func (w *biasedWalker[T]) fraction() float64 {
-	if w.rand == nil {
-		return randomFraction()
-	}
-	return w.rand.Float64()
 }

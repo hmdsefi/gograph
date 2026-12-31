@@ -268,6 +268,10 @@ func TestBiasedWalks_Sources(t *testing.T) {
 	if got, expected := starts(WithWalks(4), WithSources[string]()), []string{"A", "B", "C", "A"}; !slices.Equal(got, expected) {
 		t.Errorf("Expect starts %v, but got %v", expected, got)
 	}
+	// fewer walks than vertices begin at the first vertices
+	if got, expected := starts(WithWalks(2)), []string{"A", "B"}; !slices.Equal(got, expected) {
+		t.Errorf("Expect starts %v, but got %v", expected, got)
+	}
 }
 
 func TestBiasedWalks_EmptyGraph(t *testing.T) {
