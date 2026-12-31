@@ -145,8 +145,8 @@ func main() {
   for every address with `path.DijkstraMultiSource`, and where to put k facilities
   with `path.KCenter`.
 - **Networks and communities:** loops in service calls with strongly connected
-  components, and groups in a social graph with `partition.MaximalCliques` and
-  `partition.GirvanNewman`.
+  components, and groups in a social graph with `partition.MaximalCliques`,
+  `partition.GirvanNewman` and `partition.Louvain`.
 
 ## Graphs
 
@@ -468,6 +468,7 @@ runs the algorithm step by step on example graphs at [gograph.dev](https://gogra
 |---|---|---|---|
 | [`MaximalCliques`](partition/bron_kerbosch.md) | Every group where all vertices connect to each other (Bron-Kerbosch) | O(V·3^(V/3)) worst case, including the output | [watch](https://gograph.dev/algorithms/maximal-cliques/friend-groups) |
 | [`GirvanNewman`](partition/girvan-newman.md) | Communities, by removing the most central edges | O(E·V·(V+E)) | [watch](https://gograph.dev/algorithms/girvan-newman/friend-groups) |
+| [`Louvain`](partition/louvain.md) | Communities in a large graph, by raising the modularity greedily | O(V + E) per pass, few passes in practice | |
 | [`RandomizedKCut`](partition/k-cut.md) | A split into k groups with few edges between them | O(V·E) per run | [watch](https://gograph.dev/algorithms/randomized-k-cut/friend-groups) |
 | [`CoreNumbers`](partition/k-core.md) | How deep each vertex sits in the dense part of the graph | O(V + E) | |
 | [`KCore`](partition/k-core.md) | The vertices that keep at least k neighbors among themselves | O(V + E) | |
@@ -533,8 +534,8 @@ picks the smallest vertex that is ready.
 
 `GetAllVertices` returns vertices in the order they were added, and `AllEdges` and
 `EdgesOf` follow the same order. `Tarjan`, `Kosaraju`, `Gabow`, `MaximalCliques`,
-`GirvanNewman` and `TransitiveReduction` give the same result on every run for a graph
-built the same way.
+`GirvanNewman`, `Louvain` and `TransitiveReduction` give the same result on every run for
+a graph built the same way.
 
 ## Testing
 
