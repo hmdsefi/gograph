@@ -35,6 +35,11 @@ var (
 // on the edges and on the order of left and right, so it is the same on every
 // run.
 //
+// Costs are float64, and the search adds and subtracts them. So two costs that
+// differ by less than about 1e-16 of the largest cost, in absolute value, can
+// count as equal: next to a cost of -1e17, costs of 1 and 2 do. The matching
+// returned is then one of the cheapest within that precision.
+//
 // A label that isn't in the graph returns gograph.ErrVertexDoesNotExist. A
 // label given twice, on one side or on both, returns ErrInvalidSides. A NaN or
 // infinite weight on an edge from left to right returns ErrInvalidCost.
@@ -66,8 +71,23 @@ func Assign[T comparable](g gograph.Graph[T], left, right []T) (pairs map[T]T, c
 			cost += g.GetEdge(s.left[l], s.right[r]).Weight()
 		}
 	}
+	if math.IsInf(cost, 0) || math.IsNaN(cost) {
+		// Every cost is finite, so the sum overflowed on the way, and the
+		// total may still fit. Add the costs up again at a smaller scale.
+		cost = 0
+		for l, e := range m.edgeOf {
+			if e >= 0 {
+				cost += math.Ldexp(g.GetEdge(s.left[l], s.right[m.to[e]]).Weight(), -sumScale)
+			}
+		}
+		cost = math.Ldexp(cost, sumScale)
+	}
 	return pairs, cost, nil
 }
+
+// sumScale is how far the costs are scaled down, as a power of 2, to add them
+// up without overflowing. There are fewer than 2^32 pairs, so that is enough.
+const sumScale = 32
 
 // costs holds the allowed pairs. Those of left vertex l are at start[l] up to
 // start[l+1]: to is the right vertex, and cost is the weight.

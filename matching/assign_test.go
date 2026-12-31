@@ -299,6 +299,20 @@ func randomGraph(n int, seed uint64) (gograph.Graph[int], []int, []int) {
 	return g, left, right
 }
 
+// TestAssign_CostOverflowsOnTheWay has costs whose sum overflows before the
+// last one brings it back in range.
+func TestAssign_CostOverflowsOnTheWay(t *testing.T) {
+	most := math.MaxFloat64
+	g := newGraph([]pair{{"a", "x", most}, {"b", "y", most}, {"c", "z", -most}}, gograph.Directed())
+	pairs, cost, err := Assign(g, []string{"a", "b", "c"}, []string{"x", "y", "z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pairs) != 3 || cost != most {
+		t.Errorf("Expect 3 pairs at a cost of %v, but got %v at %v", most, pairs, cost)
+	}
+}
+
 func TestAssign_Repeatable(t *testing.T) {
 	g, left, right := randomGraph(30, 2)
 	first, cost, err := Assign(g, left, right)
