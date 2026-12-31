@@ -314,3 +314,27 @@ of edges in the graph, while the space complexity is proportional to the number 
 vertices.
 
 [Run a random walk step by step on gograph.dev](https://gograph.dev/algorithms/random-walk/service-calls).
+
+### Biased walks
+
+`BiasedWalks` returns many walks at once, and each step also looks at the vertex the walk just
+left, as node2vec does. A step from the current vertex, reached from `t`, to a neighbor `x` has
+the weight of its edge times:
+
+- `1/p` when `x` is `t`. `WithReturn(p)` with a `p` above 1 discourages an immediate step back.
+- `1` when `x` is a neighbor of `t`.
+- `1/q` otherwise. `WithInOut(q)` with a `q` above 1 keeps the walk nearby, and a `q` below 1
+  moves it outward.
+
+```go
+walks, err := traverse.BiasedWalks(g,
+	traverse.WithWalks(100),
+	traverse.WithWalkLength(20),
+	traverse.WithReturn(4),
+	traverse.WithInOut(0.5),
+	traverse.WithRand(rand.New(rand.NewPCG(1, 2))), // the same walks on every run
+)
+```
+
+The walks begin at every vertex in turn, or at the vertices given to `WithSources`. A walk that
+reaches a vertex without outgoing edges ends early.

@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `partition.KCore` returns the vertices of the k-core, in O(V+E) time. Both
   count distinct neighbors, ignoring direction and self-loops. The new
   `partition.ErrInvalidK` reports a k below 0. ([#190])
+- `traverse.BiasedWalks` returns random walks that also look at the vertex they
+  just left, with the return parameter p and the in-out parameter q of
+  node2vec. `WithSources`, `WithWalks` and `WithWalkLength` choose where the
+  walks begin, how many there are and how long they get, and `WithRand` makes
+  them reproducible. The new `traverse.ErrInvalidWalk` reports a number or
+  length below 1, and `traverse.ErrInvalidBias` a p or q that isn't positive
+  and finite. ([#192])
 
 ## [0.12.0] - 2026-12-09
 
@@ -799,3 +806,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#223]: https://github.com/hmdsefi/gograph/issues/223
 [#318]: https://github.com/hmdsefi/gograph/pull/318
 [#190]: https://github.com/hmdsefi/gograph/issues/190
+[#192]: https://github.com/hmdsefi/gograph/issues/192
