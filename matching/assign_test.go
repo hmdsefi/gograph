@@ -303,13 +303,24 @@ func randomGraph(n int, seed uint64) (gograph.Graph[int], []int, []int) {
 // last one brings it back in range.
 func TestAssign_CostOverflowsOnTheWay(t *testing.T) {
 	most := math.MaxFloat64
-	g := newGraph([]pair{{"a", "x", most}, {"b", "y", most}, {"c", "z", -most}}, gograph.Directed())
-	pairs, cost, err := Assign(g, []string{"a", "b", "c"}, []string{"x", "y", "z"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pairs) != 3 || cost != most {
-		t.Errorf("Expect 3 pairs at a cost of %v, but got %v at %v", most, pairs, cost)
+	quarter := math.Nextafter(most, 0) / 4
+	for _, tc := range []struct {
+		costs [3]float64
+		want  float64
+	}{
+		{[3]float64{most, most, -most}, most},
+		// Rounding on the way would push this one over the limit.
+		{[3]float64{quarter, -most, -quarter}, -most},
+		{[3]float64{most, most, 1}, math.Inf(1)},
+	} {
+		g := newGraph([]pair{{"a", "x", tc.costs[0]}, {"b", "y", tc.costs[1]}, {"c", "z", tc.costs[2]}}, gograph.Directed())
+		pairs, cost, err := Assign(g, []string{"a", "b", "c"}, []string{"x", "y", "z"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pairs) != 3 || cost != tc.want {
+			t.Errorf("Expect 3 pairs at a cost of %v for %v, but got %v at %v", tc.want, tc.costs, pairs, cost)
+		}
 	}
 }
 

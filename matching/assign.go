@@ -3,6 +3,7 @@ package matching
 import (
 	"errors"
 	"math"
+	"math/big"
 
 	"github.com/hmdsefi/gograph"
 )
@@ -73,21 +74,21 @@ func Assign[T comparable](g gograph.Graph[T], left, right []T) (pairs map[T]T, c
 	}
 	if math.IsInf(cost, 0) || math.IsNaN(cost) {
 		// Every cost is finite, so the sum overflowed on the way, and the
-		// total may still fit. Add the costs up again at a smaller scale.
-		cost = 0
+		// total may still fit. Add the costs up again without rounding.
+		sum := new(big.Float).SetPrec(exactPrec)
 		for l, e := range m.edgeOf {
 			if e >= 0 {
-				cost += math.Ldexp(g.GetEdge(s.left[l], s.right[m.to[e]]).Weight(), -sumScale)
+				sum.Add(sum, big.NewFloat(g.GetEdge(s.left[l], s.right[m.to[e]]).Weight()))
 			}
 		}
-		cost = math.Ldexp(cost, sumScale)
+		cost, _ = sum.Float64()
 	}
 	return pairs, cost, nil
 }
 
-// sumScale is how far the costs are scaled down, as a power of 2, to add them
-// up without overflowing. There are fewer than 2^32 pairs, so that is enough.
-const sumScale = 32
+// exactPrec is enough bits to add up float64 costs without rounding: they lie
+// between 2^-1074 and 2^1024, and there are fewer than 2^32 of them.
+const exactPrec = 1074 + 1024 + 32
 
 // costs holds the allowed pairs. Those of left vertex l are at start[l] up to
 // start[l+1]: to is the right vertex, and cost is the weight.
