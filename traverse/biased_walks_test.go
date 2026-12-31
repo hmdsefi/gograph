@@ -65,6 +65,9 @@ func share(walks [][]string, i int, label string) float64 {
 
 func expectShare(t *testing.T, walks [][]string, i int, label string, expected float64) {
 	t.Helper()
+	if len(walks) == 0 {
+		t.Fatal("Expect walks, but got none")
+	}
 	if got := share(walks, i, label); math.Abs(got-expected) > 0.03 {
 		t.Errorf("Expect %s at index %d in about %.2f of the walks, but got %.2f", label, i, expected, got)
 	}
@@ -161,6 +164,24 @@ func TestBiasedWalks_ExtremeWeights(t *testing.T) {
 		if expected := []string{"A", "B", "A", "B"}; !slices.Equal(walks[0], expected) {
 			t.Errorf("Expect walk %v, but got %v", expected, walks[0])
 		}
+	})
+
+	t.Run("equal bias next to a much larger one", func(t *testing.T) {
+		// No step returns to A, so p doesn't matter, however small it is.
+		g := walkGraph([]weightedEdge{{"A", "B", 1}, {"B", "C", 1}, {"B", "D", 1}}, gograph.Directed())
+		walks := mustWalk(t, g, WithSources("A"), WithWalks(5000), WithWalkLength(3),
+			WithReturn(math.SmallestNonzeroFloat64), WithInOut(math.MaxFloat64), seeded())
+		expectShare(t, walks, 2, "C", 0.5)
+		expectShare(t, walks, 2, "D", 0.5)
+	})
+
+	t.Run("weights that make up for the bias", func(t *testing.T) {
+		// B steps back to A with a weight of 1e-300/1e-200, or on to C with 1e-100.
+		g := walkGraph([]weightedEdge{{"A", "B", 1e-300}, {"B", "C", 1e-100}}, gograph.Weighted())
+		walks := mustWalk(t, g, WithSources("A"), WithWalks(5000), WithWalkLength(3),
+			WithReturn(1e-200), seeded())
+		expectShare(t, walks, 2, "A", 0.5)
+		expectShare(t, walks, 2, "C", 0.5)
 	})
 }
 

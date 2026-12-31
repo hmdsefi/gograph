@@ -176,23 +176,21 @@ type biasedWalker[T comparable] struct {
 	weighted bool
 	rand     *rand.Rand
 
-	// the factors 1/p, 1 and 1/q, divided by the largest of them, which
-	// keeps them from overflowing.
-	back, near, far float64
+	// the logarithms of the factors 1/p and 1/q. The factor of a neighbor of
+	// the previous vertex is 1, so its logarithm is 0.
+	back, far float64
 
 	neighbors []*gograph.Vertex[T] // the candidates of the current step.
 	weights   []float64            // the weight of each candidate.
 }
 
 func newBiasedWalker[T comparable](g gograph.Graph[T], o walkOptions) *biasedWalker[T] {
-	smallest := min(o.p, 1, o.q)
 	return &biasedWalker[T]{
 		graph:    g,
 		weighted: g.IsWeighted(),
 		rand:     o.rand,
-		back:     smallest / o.p,
-		near:     smallest,
-		far:      smallest / o.q,
+		back:     -math.Log(o.p),
+		far:      -math.Log(o.q),
 	}
 }
 
@@ -222,28 +220,37 @@ func (w *biasedWalker[T]) step(previous, current *gograph.Vertex[T]) *gograph.Ve
 		return w.neighbors[w.index(len(w.neighbors))]
 	}
 
-	// dividing by the largest weight keeps the total from overflowing
-	var total float64
-	var last *gograph.Vertex[T]
+	// Adding logarithms instead of multiplying keeps the products from
+	// overflowing or all becoming 0. Dividing them by the largest product
+	// then gives at least one neighbor a weight of 1.
+	best := math.Inf(-1)
 	for i, x := range w.neighbors {
-		weight := relativeWeight(w.weights[i], largest)
-		if weight > 0 {
-			last = x
+		w.weights[i] = logWeight(w.weights[i], largest)
+		if !math.IsInf(w.weights[i], -1) {
+			w.weights[i] += w.bias(previous, x)
 		}
-		w.weights[i] = weight * w.bias(previous, x)
+		best = max(best, w.weights[i])
+	}
+	var total float64
+	for i := range w.weights {
+		w.weights[i] = math.Exp(w.weights[i] - best)
 		total += w.weights[i]
 	}
 
 	// find the neighbor that corresponds to a random weight in [0, total)
 	target := w.fraction() * total
+	var last *gograph.Vertex[T]
 	for i, x := range w.neighbors {
+		if w.weights[i] == 0 {
+			continue
+		}
 		if target -= w.weights[i]; target < 0 {
 			return x
 		}
+		last = x
 	}
 
-	// rounding can leave a remainder after the last neighbor, and the total is
-	// 0 if every product is too small for a float64
+	// rounding can leave a remainder after the last neighbor
 	return last
 }
 
@@ -270,30 +277,31 @@ func (w *biasedWalker[T]) collect(v *gograph.Vertex[T]) float64 {
 	return largest
 }
 
-// relativeWeight returns weight/largest, 0 for a weight that isn't positive,
-// and 1 or 0 when the largest weight is infinite.
-func relativeWeight(weight, largest float64) float64 {
+// logWeight returns the logarithm of the weight, or negative infinity for a
+// weight that is never picked. If the largest weight is infinite, only
+// infinite weights are picked, each with a logarithm of 0.
+func logWeight(weight, largest float64) float64 {
 	switch {
 	case !(weight > 0):
-		return 0
+		return math.Inf(-1)
 	case !math.IsInf(largest, 1):
-		return weight / largest
+		return math.Log(weight)
 	case math.IsInf(weight, 1):
-		return 1
-	default:
 		return 0
+	default:
+		return math.Inf(-1)
 	}
 }
 
-// bias returns the factor for a step to x after a step from previous.
+// bias returns the logarithm of the factor for a step to x after a step from previous.
 func (w *biasedWalker[T]) bias(previous, x *gograph.Vertex[T]) float64 {
 	switch {
 	case previous == nil:
-		return 1
+		return 0
 	case x.Label() == previous.Label():
 		return w.back
 	case w.graph.GetEdge(previous, x) != nil:
-		return w.near
+		return 0
 	default:
 		return w.far
 	}
