@@ -243,3 +243,36 @@ func ExampleHeaviestBranch() {
 	// Output:
 	// [genesis b1 b2 b3]
 }
+
+func ExampleStronglySees() {
+	// Events from 4 authors (A, B, C, D). Supermajority requires > 2*4/3 = 2,
+	// so at least 3 distinct authors on paths from a2 to a1.
+	g := gograph.New[string](gograph.Acyclic())
+	for _, e := range [][2]string{
+		{"a2", "b1"},
+		{"a2", "c1"},
+		{"b1", "a1"},
+		{"c1", "a1"},
+	} {
+		_, _ = g.AddEdge(gograph.NewVertex(e[0]), gograph.NewVertex(e[1]))
+	}
+
+	authors := map[string]string{
+		"a2": "A",
+		"b1": "B",
+		"c1": "C",
+		"a1": "A",
+	}
+
+	ok, err := dag.StronglySees(g, "a2", "a1", func(v *gograph.Vertex[string]) string {
+		return authors[v.Label()]
+	}, 4)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(ok)
+
+	// Output:
+	// true
+}
