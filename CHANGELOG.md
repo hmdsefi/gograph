@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picks a head. The weight comes from a function, and ties go to the child that
   comes first in `GetAllVertices`. It returns the new `dag.ErrNotTree` when the
   graph is not a tree rooted at the given vertex. ([#206], [#256])
+- `dag.StronglySees` reports whether one vertex can reach another through more
+  than 2/3 of the given members' authors, stopping as soon as a quorum is
+  reached. It returns the new `dag.ErrInvalidArgument` when `members` is below 1
+  or `author` is nil. ([#207], [#330])
 
 ### Changed
 
@@ -401,3 +405,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#251]: https://github.com/hmdsefi/gograph/pull/251
 [#206]: https://github.com/hmdsefi/gograph/issues/206
 [#256]: https://github.com/hmdsefi/gograph/pull/256
+[#207]: https://github.com/hmdsefi/gograph/issues/207
+[#330]: https://github.com/hmdsefi/gograph/pull/330

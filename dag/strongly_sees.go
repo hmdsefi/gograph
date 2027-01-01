@@ -2,9 +2,15 @@ package dag
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/hmdsefi/gograph"
 )
+
+// ErrInvalidArgument is returned by StronglySees when members is below 1 or
+// author is nil.
+var ErrInvalidArgument = errors.New("invalid argument")
 
 // StronglySees reports whether from can see to through more than
 // 2*members/3 distinct authors.
@@ -19,12 +25,14 @@ import (
 // (including from itself) and can reach to along directed edges (including to
 // itself).
 //
-// It runs in O(V + E) time for the part of the graph reachable from from.
+// It stops as soon as it has counted enough authors. In the worst case it
+// reads everything from reaches, which takes O(V + E) time and extra space
+// for that part of the graph.
 //
-// It returns gograph.ErrNotDirected for undirected graphs, an error when
-// members is below 1 or author is nil, and an error that matches
-// gograph.ErrVertexDoesNotExist with errors.Is if from or to is not in the
-// graph.
+// It returns gograph.ErrNotDirected for undirected graphs, an error that
+// matches ErrInvalidArgument with errors.Is when members is below 1 or
+// author is nil, and an error that matches gograph.ErrVertexDoesNotExist
+// with errors.Is if from or to is not in the graph.
 func StronglySees[T comparable](
 	g gograph.Graph[T],
 	from, to T,
@@ -35,10 +43,10 @@ func StronglySees[T comparable](
 		return false, gograph.ErrNotDirected
 	}
 	if members < 1 {
-		return false, errors.New("members must be at least 1")
+		return false, fmt.Errorf("%w: members must be at least 1", ErrInvalidArgument)
 	}
 	if author == nil {
-		return false, errors.New("author function is nil")
+		return false, fmt.Errorf("%w: author function is nil", ErrInvalidArgument)
 	}
 
 	start, err := lookup(g, from)
@@ -50,51 +58,91 @@ func StronglySees[T comparable](
 		return false, err
 	}
 
-	// Forward BFS from start. Record reverse edges within the reachable
-	// subgraph so the backward pass only visits vertices reachable from start.
-	next := outgoing(g)
-	seen := map[T]bool{start.Label(): true}
-	queue := []*gograph.Vertex[T]{start}
-	rev := make(map[T][]*gograph.Vertex[T])
-
-	for i := 0; i < len(queue); i++ {
-		u := queue[i]
-		for _, w := range next(u) {
-			wl := w.Label()
-			rev[wl] = append(rev[wl], u)
-			if !seen[wl] {
-				seen[wl] = true
-				queue = append(queue, w)
-			}
-		}
-	}
-
-	if !seen[target.Label()] {
-		return false, nil
-	}
-
 	// Strictly greater than 2*members/3 without overflowing 2*members.
 	threshold := 2*(members/3) + (2*(members%3))/3
 
-	// Backward BFS from target over the reverse edges of the reachable
-	// subgraph visits every vertex that sits on at least one path from start
-	// to target.
-	backSeen := map[T]bool{target.Label(): true}
-	backQueue := []*gograph.Vertex[T]{target}
-	authors := make(map[T]struct{})
+	// A vertex is its number from here on, in the order the search finds it,
+	// so vertices is also the queue of the search. sees[i] says that vertex i
+	// is known to reach target.
+	index := map[T]int32{from: 0}
+	vertices := []*gograph.Vertex[T]{start}
+	sees := []bool{false}
 
-	for i := 0; i < len(backQueue); i++ {
-		v := backQueue[i]
-		authors[author(v)] = struct{}{}
-		if len(authors) > threshold {
-			return true, nil
-		}
-		for _, prev := range rev[v.Label()] {
-			pl := prev.Label()
-			if !backSeen[pl] {
-				backSeen[pl] = true
-				backQueue = append(backQueue, prev)
+	// An edge to a vertex that isn't known to reach target yet waits in the
+	// list of that vertex. head[i] is the last edge that waits for vertex i.
+	// A waiting edge keeps the vertex it starts from and the edge before it
+	// in the same list. -1 ends a list.
+	type edge struct{ source, before int32 }
+	head := []int32{-1}
+	var waiting []edge
+
+	// count marks vertex i as reaching target, and with it every vertex
+	// that has a path of waiting edges to i. It adds their authors, and
+	// reports whether there are more than threshold authors now.
+	authors := make(map[T]struct{})
+	var todo []int32
+	count := func(i int32) bool {
+		sees[i] = true
+		todo = append(todo[:0], i)
+		for len(todo) > 0 {
+			i = todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			authors[author(vertices[i])] = struct{}{}
+			if len(authors) > threshold {
+				return true
 			}
+			for e := head[i]; e >= 0; e = waiting[e].before {
+				if u := waiting[e].source; !sees[u] {
+					sees[u] = true
+					todo = append(todo, u)
+				}
+			}
+		}
+		return false
+	}
+
+	if start == target && count(0) {
+		return true, nil
+	}
+
+	// Breadth-first from start. Each vertex is counted as soon as the edges
+	// read so far show that it reaches target, so the search can stop before
+	// it has read everything start reaches.
+	for i := int32(0); int(i) < len(vertices); i++ {
+		for _, w := range vertices[i].Neighbors() {
+			label := w.Label()
+			j, found := index[label]
+			if !found {
+				j = int32(len(vertices)) //nolint:gosec // a vertex number fits in int32
+				index[label] = j
+				vertices = append(vertices, g.GetVertexByID(label))
+				sees = append(sees, false)
+				head = append(head, -1)
+				if label == to && count(j) {
+					return true, nil
+				}
+			}
+
+			if sees[i] {
+				// i is counted already, so this edge has nothing to add.
+				continue
+			}
+			if sees[j] {
+				if count(i) {
+					return true, nil
+				}
+				continue
+			}
+
+			// Neither end is known to reach target. Keep the edge in case
+			// j turns out to.
+			if len(waiting) == cap(waiting) {
+				// Double it. append alone grows a large slice by a quarter,
+				// and so allocates five times its final size on the way.
+				waiting = slices.Grow(waiting, len(waiting)+1)
+			}
+			waiting = append(waiting, edge{source: i, before: head[j]})
+			head[j] = int32(len(waiting) - 1) //nolint:gosec // an edge number fits in int32
 		}
 	}
 

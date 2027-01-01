@@ -161,6 +161,7 @@ func TestStronglySeesThresholds(t *testing.T) {
 		want    bool
 	}{
 		{members: 1, to: "v1", want: true},  // 1 > 0
+		{members: 1, to: "v2", want: true},  // 1 > 0, counted at to
 		{members: 2, to: "v1", want: false}, // 1 <= 1
 		{members: 2, to: "v2", want: true},  // 2 > 1
 		{members: 3, to: "v2", want: false}, // 2 <= 2
@@ -272,8 +273,8 @@ func TestStronglySeesErrors(t *testing.T) {
 	t.Run("members below 1", func(t *testing.T) {
 		for _, m := range []int{0, -1, -10} {
 			got, err := StronglySees(directed, "a", "b", idAuthor, m)
-			if err == nil {
-				t.Fatalf("members=%d: expected error, got nil", m)
+			if !errors.Is(err, ErrInvalidArgument) {
+				t.Fatalf("members=%d: err = %v, want %v", m, err, ErrInvalidArgument)
 			}
 			if got {
 				t.Fatalf("members=%d: got true, want false", m)
@@ -283,8 +284,8 @@ func TestStronglySeesErrors(t *testing.T) {
 
 	t.Run("nil author function", func(t *testing.T) {
 		got, err := StronglySees(directed, "a", "b", nil, 1)
-		if err == nil {
-			t.Fatalf("expected error, got nil")
+		if !errors.Is(err, ErrInvalidArgument) {
+			t.Fatalf("err = %v, want %v", err, ErrInvalidArgument)
 		}
 		if got {
 			t.Fatalf("got true, want false")
